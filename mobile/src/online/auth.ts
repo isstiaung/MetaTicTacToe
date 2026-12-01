@@ -11,7 +11,7 @@
  * Dev needs zero setup: the site key defaults to Turnstile's always-pass test key and the dev
  * Worker's connect gate is disabled (it returns a placeholder token).
  */
-import { createTokenStore } from '@mtt/client';
+import { createTokenStore, isLocalHost } from '@mtt/client';
 import { PARTYKIT_HOST } from './config';
 
 // The token logic is shared with the web app (`@mtt/client`). On mobile the token lives in
@@ -20,6 +20,12 @@ const tokens = createTokenStore({
   host: PARTYKIT_HOST,
   fetch: (url, init) => fetch(url, init),
 });
+
+/**
+ * Whether the app is pointed at a development game server. Those run with the connect gate off,
+ * so a failed challenge (say, no internet for Cloudflare's script on a LAN) need not block play.
+ */
+export const IS_DEV_SERVER = isLocalHost(PARTYKIT_HOST);
 
 /** True while a non-expired session token is cached (30s safety margin). */
 export const hasSessionToken = (): boolean => tokens.hasValid();

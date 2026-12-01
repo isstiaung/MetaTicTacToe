@@ -27,5 +27,6 @@ export {
   authBaseUrl,
   createTokenStore,
   decodeExpMs,
+  isLocalHost,
 } from './token';
 export type { FetchLike, TokenRecord, TokenStore, TokenStoreDeps } from './token';

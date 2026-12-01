@@ -14,6 +14,13 @@ interface TurnstileModalProps {
   onError: () => void;
   /** User dismissed the sheet without solving. */
   onCancel: () => void;
+  /** Verification failed: show that, with a retry, instead of the challenge. */
+  failed?: boolean;
+  /** Changes on every retry, so the challenge starts afresh. */
+  attempt?: number;
+  onRetry?: () => void;
+  /** If given, a failed check offers to go on without a token (development servers only). */
+  onContinueAnyway?: () => void;
 }
 
 /**
@@ -65,7 +72,16 @@ function buildHtml(siteKey: string): string {
 </html>`;
 }
 
-export function TurnstileModal({ visible, onToken, onError, onCancel }: TurnstileModalProps) {
+export function TurnstileModal({
+  visible,
+  onToken,
+  onError,
+  onCancel,
+  failed = false,
+  attempt = 0,
+  onRetry,
+  onContinueAnyway,
+}: TurnstileModalProps) {
   const html = buildHtml(TURNSTILE_SITE_KEY);
 
   const handleMessage = (event: WebViewMessageEvent) => {
@@ -84,15 +100,35 @@ export function TurnstileModal({ visible, onToken, onError, onCancel }: Turnstil
       <Pressable style={styles.backdrop} onPress={onCancel} accessibilityLabel="Cancel verification">
         <Pressable style={styles.card} onPress={() => {}}>
           <Text style={styles.title} allowFontScaling={false}>
-            Quick check
+            {failed ? 'Verification failed' : 'Quick check'}
           </Text>
           <Text style={styles.sub} allowFontScaling={false}>
-            Verifying you're human before connecting…
+            {failed
+              ? 'We couldn’t confirm you’re human, so the game server won’t let this device in yet. Check your connection and try again.'
+              : 'Verifying you’re human before connecting…'}
           </Text>
 
-          <View style={styles.webWrap}>
-            {visible ? (
+          {failed ? (
+            <View style={styles.actions}>
+              <Pressable onPress={onRetry} hitSlop={8} accessibilityRole="button" style={styles.retry}>
+                <Text style={styles.retryText} allowFontScaling={false}>
+                  Try again
+                </Text>
+              </Pressable>
+              {onContinueAnyway ? (
+                <Pressable onPress={onContinueAnyway} hitSlop={8} accessibilityRole="button">
+                  <Text style={styles.cancel} allowFontScaling={false}>
+                    Continue anyway (dev server)
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          <View style={failed ? styles.hidden : styles.webWrap}>
+            {visible && !failed ? (
               <WebView
+                key={attempt}
                 originWhitelist={['*']}
                 source={
                   TURNSTILE_PAGE_ORIGIN
@@ -169,6 +205,24 @@ const styles = StyleSheet.create({
   web: {
     width: '100%',
     backgroundColor: 'transparent',
+  },
+  hidden: {
+    display: 'none',
+  },
+  actions: {
+    alignItems: 'center',
+    gap: space.xs,
+  },
+  retry: {
+    backgroundColor: palette.ink,
+    borderRadius: radius.pill,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.xl,
+  },
+  retryText: {
+    fontSize: typography.size.sm,
+    color: palette.surface,
+    fontWeight: typography.weight.bold as TextStyle['fontWeight'],
   },
   cancel: {
     fontSize: typography.size.sm,

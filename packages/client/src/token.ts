@@ -51,12 +51,14 @@ export interface TokenStore {
   exchange(turnstileToken: string): Promise<void>;
 }
 
+/** Whether `host` is a development server: loopback or a private-network address. */
+export function isLocalHost(host: string): boolean {
+  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|localhost|0\.0\.0\.0)/.test(host);
+}
+
 /** Local hosts speak http; a deployed Worker speaks https. */
 export function authBaseUrl(host: string): string {
-  const isLocal = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|localhost|0\.0\.0\.0)/.test(
-    host,
-  );
-  return `${isLocal ? 'http' : 'https'}://${host}`;
+  return `${isLocalHost(host) ? 'http' : 'https'}://${host}`;
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

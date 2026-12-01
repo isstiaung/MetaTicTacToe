@@ -7,6 +7,7 @@ import {
   authBaseUrl,
   createTokenStore,
   decodeExpMs,
+  isLocalHost,
 } from './token';
 import type { FetchLike, TokenRecord } from './token';
 
@@ -38,7 +39,9 @@ describe('authBaseUrl', () => {
     }
     for (const host of ['party.example.com', 'x.workers.dev', '172.32.0.1:1999']) {
       expect(authBaseUrl(host)).toBe(`https://${host}`);
+      expect(isLocalHost(host)).toBe(false);
     }
+    expect(isLocalHost('10.0.2.2:1999')).toBe(true);
   });
 });
 
