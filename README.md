@@ -42,6 +42,7 @@ MetaTicTacToe/
 │  ├─ engine/   # @mtt/engine   — pure-TS rules + AI (no UI), with vitest tests
 │  ├─ theme/    # @mtt/theme    — shared modern-minimal design tokens
 │  ├─ protocol/ # @mtt/protocol — online wire types (shared by server + clients)
+│  ├─ client/   # @mtt/client   — online client state machine + socket driver (shared by both apps)
 │  └─ party/    # @mtt/party    — Cloudflare Workers server (partyserver, reuses the engine)
 ├─ web/         # Vite + React + TypeScript
 ├─ mobile/      # Expo (React Native) + TypeScript, Android target
@@ -57,8 +58,8 @@ MetaTicTacToe/
 ```bash
 git clone git@github.com:isstiaung/MetaTicTacToe.git
 cd MetaTicTacToe
-npm install        # installs the shared packages (engine, theme, protocol, party)
-npm test           # run the engine, protocol and server test suites
+npm install        # installs the shared packages (engine, theme, protocol, client, party)
+npm test           # run the engine, protocol, client and server test suites
 ```
 
 ### Run the web app
@@ -83,7 +84,8 @@ npm run typecheck
 ### Engine tests & types
 
 ```bash
-npm test           # vitest (rules, routing + free-move, win/draw, AI, room codes, server)
+npm test           # vitest (rules, routing + free-move, win/draw, AI, room codes, online client, server)
+cd web && npm run e2e   # Playwright: the web app in a real browser against a local game server
 npm run typecheck  # typecheck all shared packages
 ```
 

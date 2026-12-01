@@ -24,8 +24,9 @@ MetaTicTacToe/
 │  ├─ engine/            # @mtt/engine — pure TS rules + AI + vitest tests (NO UI imports)
 │  ├─ theme/             # @mtt/theme — shared modern-minimal design tokens
 │  ├─ protocol/          # @mtt/protocol — online wire types (reuses engine types) + room-code helpers + tests
+│  ├─ client/            # @mtt/client — online client: session state machine + socket driver + token store + tests
 │  └─ party/             # @mtt/party — Cloudflare Workers server (partyserver, reuses @mtt/engine) + tests
-├─ web/                  # Vite + React + TS  (standalone; aliases the shared packages)
+├─ web/                  # Vite + React + TS  (standalone; aliases the shared packages) + Playwright e2e
 └─ mobile/               # Expo React Native + TS, Android target (standalone; symlinks them)
 ```
 
@@ -44,7 +45,9 @@ Public API (`packages/engine/src/index.ts`):
   `metaCells(state)` · `lineWinner(cells)` · `isFinished(subBoard)` · `other(player)` ·
   `forfeit(state, loser)` (ends a game early; throws if already over) ·
   `chooseAiMove(state, difficulty?, rng?, limits?)` (`null` only when the game is over; `limits` =
-  `{maxNodes?, maxTimeMs?}`) · `LINES`.
+  `{maxNodes?, maxTimeMs?, maxDepth?}`) · `searchBestMove(state, limits?)` (the `hard` search with
+  its score, depth and node count — for tests and analysis) · `evaluatePosition(state, player)` ·
+  `LINES`.
 - **Indexing:** sub-boards and cells are `0..8` row-major (`0` = top-left … `8` = bottom-right).
 
 ### Game rules (enforced by the engine)
@@ -54,10 +57,15 @@ Public API (`packages/engine/src/index.ts`):
 - A sub-board is won by 3-in-a-row; its winner claims that meta cell. Three claimed meta cells in
   a line wins the game; all boards finished with no line is a draw.
 - AI: `easy` = mostly random (always grabs an immediate win) — beatable; `hard` = iterative-
-  deepening minimax with alpha-beta, bounded by a node budget and a ~250ms time cap. Every
+  deepening negamax with alpha-beta, bounded by a node budget and a ~250ms time cap. Every
   candidate is searched to the same depth before going deeper, and the deepest *completed* depth
-  decides, so moves stay fast on slow phones without comparing moves at unequal depths. The web
-  app runs the AI in a Web Worker (`web/src/ai`); mobile runs it on the JS thread (time-capped).
+  decides, so moves stay fast on slow phones without comparing moves at unequal depths. The
+  search (`ai.ts`) does **not** call `applyMove`: it loads the position into typed arrays and
+  makes/unmakes moves in place, with lookup tables for sub-board outcomes and a best-move table
+  for ordering. `ai.test.ts` pins it to a plain minimax written with the public rules, so the
+  engine functions remain the source of truth — change a rule and that test tells you if the
+  search disagrees. The web app runs the AI in a Web Worker (`web/src/ai`); mobile runs it on the
+  JS thread (time-capped).
 
 These rules are a faithful TS port of the original Android `Board.java` / `EntireBoard.java`.
 
@@ -72,8 +80,8 @@ glyph. **Evolve the look here once** — both apps consume these tokens, so chan
 
 The packages are **source-only** (`main` → `src/index.ts`, no build step). `web/` and `mobile/`
 are **standalone** npm projects (their own `node_modules`), not workspace members — this sidesteps
-Metro's monorepo-hoisting pain. They reference `@mtt/engine` / `@mtt/theme` by **path alias** to
-the TS source:
+Metro's monorepo-hoisting pain. They reference `@mtt/engine` / `@mtt/theme` / `@mtt/protocol` / `@mtt/client` by **path alias**
+to the TS source (adding a shared package means touching every place listed here):
 - **web** — `vite.config.ts` `resolve.alias` + `server.fs.allow` (repo root); `tsconfig` `paths`.
 - **mobile** — `metro.config.js` `watchFolders` = repo root + `extraNodeModules`, plus a
   `postinstall` (`scripts/link-shared.js`) that symlinks the packages into `mobile/node_modules`
@@ -92,16 +100,26 @@ Durable Objects** (via `partyserver`; one Durable Object = one match room, keyed
   reducer** (seat assignment + reclaim-by-`playerId`, one seat per connection, turn + legality via
   the engine, rematch once the game has ended — **seats swap** so the other player opens — claim
   the win after the opponent has been offline `CLAIM_WIN_AFTER_MS` (60s), disconnect);
-  `src/messages.ts` validates every inbound frame (shape, types, name length) before the reducer
-  sees it; `src/server.ts` is a thin Cloudflare Workers adapter (`partyserver`) with
+  leaving withdraws that player's rematch request; `src/messages.ts` validates every inbound
+  frame (shape, types, name length) before the reducer sees it; `src/server.ts` is a thin Cloudflare Workers adapter (`partyserver`) with
   Durable-Object-storage-backed rooms, which also tracks which sockets belong to which player (a
-  late close of a stale socket doesn't mark a reconnected player offline). First joiner = X,
+  late close of a stale socket doesn't mark a reconnected player offline). The room state
+  (`sync`) is sent **only to seated connections** — nothing on connect, nothing to a refused
+  third player — so a room code alone doesn't let anyone watch. First joiner = X,
   second = O, a third is rejected (`room_full`). The server is the **only writer** of
   `GameState`; clients render the broadcast `sync` and never call `applyMove` online.
-- **Clients**: each app has a `useOnlineGame` hook (`web/src/online`, `mobile/src/online`) over
-  `partysocket` (auto-reconnect — covers backgrounded phones). Players set a display name and get a
-  stable anonymous `playerId`, persisted locally (localStorage / AsyncStorage). The board
-  components are reused unchanged; online just feeds server state and locks input off-turn.
+- **Clients**: the online logic is shared in **`@mtt/client`** (no React, no DOM, no
+  `partysocket` import). `src/session.ts` is the session as an **explicit state machine** — a
+  pure `transition(state, event) → {state, effects}` over the phases `idle → connecting →
+  joining → joined` (link `up`/`down`) or `rejected`, plus `toView` for the flat shape screens
+  render. `src/client.ts` is the driver that owns the socket and performs the effects (join on
+  every open, intents dropped unless seated on a live link, idempotent leave). `src/token.ts` is
+  the session-token store. Each app's `useOnlineGame` hook (`web/src/online`, `mobile/src/online`)
+  is a ~30-line adapter: a `partysocket` factory (auto-reconnect — covers backgrounded phones),
+  the persisted identity, and `useSyncExternalStore`. **Change online behaviour in
+  `@mtt/client` with a test, not in the hooks.** Players set a display name and get a stable
+  anonymous `playerId`, persisted locally (localStorage / AsyncStorage). The board components
+  are reused unchanged; online just feeds server state and locks input off-turn.
 - **Host config:** web reads `VITE_PARTYKIT_HOST` (default `127.0.0.1:1999`); mobile reads
   `app.json` `extra.partykitHost`. Local dev: web / iOS-sim use `127.0.0.1:1999`, the **Android
   emulator** uses `10.0.2.2:1999`, a **physical device** uses the dev machine's LAN IP. Production is
@@ -129,7 +147,8 @@ Scoped out for now: random matchmaking, accounts, spectators, chat, match histor
 | Task | Command |
 | --- | --- |
 | Install root (shared packages) | `npm install` |
-| Tests (engine + protocol + party) | `npm test` |
+| Tests (engine + protocol + client + party) | `npm test` |
+| Web end-to-end (real browser + local game server) | `cd web && npm run e2e` (first time: `npx playwright install chromium`) |
 | Typecheck all packages | `npm run typecheck` |
 | Online server — dev / deploy | `npm run dev -w @mtt/party` (→ `127.0.0.1:1999`) · `npm run deploy -w @mtt/party` |
 | Web — dev / build | `cd web && npm run dev` · `npm run build` |
@@ -145,3 +164,20 @@ After any `npm install` in `mobile/`, the shared-package symlinks are recreated 
   in web, React Native, tests, and a worker.
 - New work goes in `packages/`, `web/`, `mobile/`.
 - Add or change a rule? Do it in `@mtt/engine` with a vitest test, then let the UIs use it.
+- State that is really a set of modes is modelled as one: a discriminated union plus a pure
+  transition function (`room.ts` on the server, `session.ts` on the client), not a handful of
+  booleans. A value that can be computed from state (e.g. "the AI is thinking" = it is the AI's
+  turn) is derived, never stored.
+
+## Where the tests are
+
+| What | Where | Notes |
+| --- | --- | --- |
+| Rules, AI | `packages/engine/src/*.test.ts` | `ai.test.ts` checks the fast search against plain minimax |
+| Online client machine, driver, token store | `packages/client/src/*.test.ts` | fake socket; no network |
+| Room reducer, message validation, auth | `packages/party/src/{room,messages,auth}.test.ts` | includes random-sequence invariants |
+| Workers adapter (connections, alarm) | `packages/party/src/server.test.ts` | `partyserver` mocked |
+| Client ↔ server together | `packages/party/src/integration.test.ts` | real `@mtt/client` against the real `GameServer`, in memory |
+| Web UI in a browser | `web/e2e/*.spec.ts` | Playwright; starts `wrangler dev` + Vite; only Turnstile's script is stubbed |
+
+Mobile has no UI tests: CI typechecks it and bundles it with Metro (`expo export`).
