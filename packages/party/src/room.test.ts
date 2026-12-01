@@ -327,3 +327,107 @@ describe('claiming the win (opponent offline)', () => {
     expect(room.status).toBe('playing');
   });
 });
+
+describe('leaving', () => {
+  it('marks the seat offline, stamps the time, and broadcasts', () => {
+    const res = reduce(seatedAt(0), 'p2', { type: 'leave' }, 5_000);
+    expect(res.broadcast).toBe(true);
+    expect(res.reply).toEqual([]);
+    expect(res.room.seats.O).toMatchObject({ connected: false, disconnectedAt: 5_000 });
+    expect(res.room.lastActivityAt).toBe(5_000);
+    // The game carries on: the player may come back, and the opponent may claim later.
+    expect(res.room.status).toBe('playing');
+  });
+
+  it('is a silent no-op from a connection that never joined', () => {
+    const room = seated();
+    const res = reduce(room, undefined, { type: 'leave' });
+    expect(res).toEqual({ room, reply: [], broadcast: false });
+  });
+
+  it('withdraws that player’s rematch request, so the other cannot start a game against nobody', () => {
+    let room = finished();
+    room = reduce(room, 'p1', { type: 'rematch' }).room;
+    expect(room.rematch).toEqual({ X: true, O: false });
+
+    room = reduce(room, 'p1', { type: 'leave' }).room;
+    expect(room.rematch).toEqual({ X: false, O: false });
+
+    room = reduce(room, 'p2', { type: 'rematch' }).room;
+    expect(room.status).toBe('ended'); // still waiting on p1
+    expect(room.rematch).toEqual({ X: false, O: true });
+  });
+
+  it('keeps a rematch request across a mere dropped connection', () => {
+    let room = finished();
+    room = reduce(room, 'p1', { type: 'rematch' }).room;
+    room = disconnect(room, 'p1').room;
+    expect(room.rematch).toEqual({ X: true, O: false });
+  });
+
+  it('lets the player rejoin the same seat afterwards', () => {
+    let room = reduce(seated(), 'p2', { type: 'leave' }).room;
+    const res = reduce(room, undefined, join('p2', 'Bob'));
+    expect(res.reply).toEqual([{ type: 'assigned', you: 'O', code: 'ABCD' }]);
+    expect(res.room.seats.O).toMatchObject({ connected: true, disconnectedAt: null });
+  });
+});
+
+describe('invariants over random message sequences', () => {
+  it('keeps status, clock, rematch and forfeit mutually consistent whatever is sent', () => {
+    let seed = 7;
+    const rnd = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+      return (seed >>> 0) % n;
+    };
+    const ids = ['p1', 'p2', 'p3'];
+
+    for (let run = 0; run < 40; run += 1) {
+      let room = createRoom('ABCD', 0);
+      let now = 0;
+      for (let step = 0; step < 400; step += 1) {
+        now += rnd(90_000);
+        const who = ids[rnd(ids.length)];
+        // A connection is bound to a player id only once that player holds a seat.
+        const bound = room.seats.X?.playerId === who || room.seats.O?.playerId === who ? who : undefined;
+        const pick = rnd(10);
+        const before = room;
+        if (pick === 0) room = reduce(room, bound, join(who, 'Someone'), now).room;
+        else if (pick <= 4) room = reduce(room, bound, { type: 'move', board: rnd(9), cell: rnd(9) }, now).room;
+        else if (pick === 5) room = reduce(room, bound, { type: 'rematch' }, now).room;
+        else if (pick === 6) room = reduce(room, bound, { type: 'claim' }, now).room;
+        else if (pick === 7) room = reduce(room, bound, { type: 'leave' }, now).room;
+        else if (pick === 8) room = disconnect(room, who, now).room;
+        else room = applyTimeout(room, now, () => rnd(1000) / 1000).room;
+
+        const { X, O } = room.seats;
+        const expected = room.game.winner ? 'ended' : X && O ? 'playing' : 'waiting';
+        expect(room.status).toBe(expected);
+        // The clock runs only for a game in progress, and never for the opening move.
+        if (room.turnDeadline !== null) {
+          expect(room.status).toBe('playing');
+          expect(room.game.lastMove).not.toBeNull();
+        }
+        if (room.status === 'playing' && room.game.lastMove !== null) {
+          expect(room.turnDeadline).not.toBeNull();
+        }
+        if (room.rematch.X || room.rematch.O) expect(room.status).toBe('ended');
+        if (room.forfeit !== null) {
+          expect(room.status).toBe('ended');
+          expect(room.game.winner).toBe(room.forfeit === 'X' ? 'O' : 'X');
+        }
+        for (const seat of [X, O]) {
+          if (seat) expect(seat.connected).toBe(seat.disconnectedAt === null);
+        }
+        // Seats are never emptied or handed to a third player.
+        if (before.seats.X && before.seats.O) {
+          const players = [X?.playerId, O?.playerId].sort();
+          expect(players).toEqual([before.seats.X.playerId, before.seats.O.playerId].sort());
+        }
+        expect(room.lastActivityAt).toBeLessThanOrEqual(now);
+        // What goes on the wire never carries a player id.
+        expect(JSON.stringify(syncMessage(room))).not.toMatch(/p[123]/);
+      }
+    }
+  });
+});
