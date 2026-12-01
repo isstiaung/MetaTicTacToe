@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 
 import { memo } from 'react';
 import {
@@ -14,10 +14,12 @@ interface ButtonProps {
   label: string;
   onPress: () => void;
   variant?: 'primary' | 'secondary' | 'ghost';
+  /** Greyed out and ignores presses. */
+  disabled?: boolean;
   style?: ViewStyle;
 }
 
-function ButtonImpl({ label, onPress, variant = 'primary', style }: ButtonProps) {
+function ButtonImpl({ label, onPress, variant = 'primary', disabled = false, style }: ButtonProps) {
   const isPrimary = variant === 'primary';
   const isGhost = variant === 'ghost';
 
@@ -38,13 +40,15 @@ function ButtonImpl({ label, onPress, variant = 'primary', style }: ButtonProps)
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
       style={({ pressed }) => [
         styles.button,
         containerStyle,
         isPrimary && !isGhost ? shadowProps : null,
-        { opacity: pressed ? 0.82 : 1 },
+        { opacity: disabled ? 0.45 : pressed ? 0.82 : 1 },
         style,
       ]}
     >

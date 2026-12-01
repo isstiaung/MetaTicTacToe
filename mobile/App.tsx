@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, SafeAreaView, StatusBar, StyleSheet } from 'react-native';
@@ -12,6 +12,7 @@ import { OnlineGameScreen } from './src/screens/OnlineGameScreen';
 import { TurnstileModal } from './src/components/TurnstileModal';
 import type { Mode } from './src/useGame';
 import {
+  IS_DEV_SERVER,
   exchangeTurnstileToken,
   hasSessionToken,
   sessionTokenExpiresAt,
@@ -26,16 +27,40 @@ type Screen =
   | { name: 'join-name'; code: string }
   | { name: 'online-game'; code: string };
 
+/**
+ * The sign-in gate. `code` is the room to enter once a session token is minted, or `null` when
+ * refreshing the token for the room we are already in.
+ */
+type Gate =
+  | { phase: 'hidden' }
+  | { phase: 'challenging'; code: string | null; attempt: number }
+  | { phase: 'failed'; code: string | null; attempt: number };
+
+const GATE_HIDDEN: Gate = { phase: 'hidden' };
+
+/** How long to wait before offering a token refresh again after it was dismissed or failed. */
+const REFRESH_RETRY_MS = 60_000;
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'landing' });
-  const [difficulty, setDifficulty] = useState<Difficulty>('hard');
+  const [difficulty, setDifficulty] = useState<Difficulty>('medium');
   const [name, setName] = useState('');
 
-  // Turnstile gate: the room we want to enter once a session token is minted.
-  const [pendingCode, setPendingCode] = useState<string | null>(null);
-  const [showTurnstile, setShowTurnstile] = useState(false);
+  // The sign-in gate (Turnstile → session token), as one state rather than a set of flags.
+  // `code` is the room to enter once a token is minted; `null` means this is a background
+  // refresh for a room we are already in.
+  const [gate, setGate] = useState<Gate>(GATE_HIDDEN);
+  // The latest gate, for callbacks that act on it without being re-created each time.
+  const gateRef = useRef(gate);
+  gateRef.current = gate;
   // Bumped on every freshly minted token, to schedule its refresh.
   const [tokenVersion, setTokenVersion] = useState(0);
+  // After a refresh was dismissed or failed, the earliest time to offer it again.
+  const [refreshNotBefore, setRefreshNotBefore] = useState(0);
+
+  // Identifies the current gate attempt. Cancelling bumps it, so a token exchange that was
+  // already in flight can tell it was abandoned and must not enter the room.
+  const gateRun = useRef(0);
 
   // Latest name for the (mount-bound) deep-link listener to read without re-subscribing.
   const nameRef = useRef(name);
@@ -52,8 +77,8 @@ export default function App() {
     if (hasSessionToken()) {
       setScreen({ name: 'online-game', code });
     } else {
-      setPendingCode(code);
-      setShowTurnstile(true);
+      gateRun.current += 1;
+      setGate({ phase: 'challenging', code, attempt: gateRun.current });
     }
   }, []);
 
@@ -87,44 +112,70 @@ export default function App() {
   }, [goConnect]);
 
   // While in a room, re-mint the token as it expires so the socket's later reconnects (say,
-  // after the app sat in the background overnight) aren't rejected by the connect gate.
+  // after the app sat in the background overnight) aren't rejected by the connect gate. If the
+  // refresh is dismissed or fails it is offered again a minute later, never dropped.
   const inRoom = screen.name === 'online-game';
   useEffect(() => {
     if (!inRoom) return;
     const expiresAt = sessionTokenExpiresAt();
-    if (expiresAt === 0) return; // No token (the gate failed open) — nothing to refresh.
-    const id = setTimeout(() => setShowTurnstile(true), Math.max(0, expiresAt - Date.now()));
+    if (expiresAt === 0) return; // No token (a dev server without the gate) — nothing to refresh.
+    const at = Math.max(expiresAt, refreshNotBefore);
+    const id = setTimeout(
+      () => {
+        // If the gate is already up (say, for a deep link to another room), leave it and its
+        // in-flight exchange alone: that sign-in mints the token this refresh wanted anyway.
+        if (gateRef.current.phase !== 'hidden') return;
+        gateRun.current += 1;
+        setGate({ phase: 'challenging', code: null, attempt: gateRun.current });
+      },
+      Math.max(0, at - Date.now()),
+    );
     return () => clearTimeout(id);
-  }, [inRoom, tokenVersion]);
+  }, [inRoom, tokenVersion, refreshNotBefore]);
 
-  // --- Turnstile outcomes ----------------------------------------------------
-  // Hides the challenge, then enters the room it was raised for (none for a refresh).
-  const finishGate = useCallback(() => {
-    setShowTurnstile(false);
-    const code = pendingCode;
-    setPendingCode(null);
-    if (code) setScreen({ name: 'online-game', code });
-  }, [pendingCode]);
+  // --- Gate outcomes -----------------------------------------------------------
+  /** Close the gate; `enter` goes into the room it was raised for (none for a refresh). */
+  const closeGate = useCallback((enter: boolean) => {
+    const g = gateRef.current;
+    gateRun.current += 1;
+    setGate(GATE_HIDDEN);
+    if (g.phase === 'hidden') return;
+    if (enter && g.code) setScreen({ name: 'online-game', code: g.code });
+    // A refresh that didn't produce a token is tried again later.
+    if (!g.code && !hasSessionToken()) setRefreshNotBefore(Date.now() + REFRESH_RETRY_MS);
+  }, []);
+
+  const failGate = useCallback(() => {
+    setGate((g) => (g.phase === 'challenging' ? { ...g, phase: 'failed' } : g));
+  }, []);
 
   const handleTurnstileToken = useCallback(
     async (token: string) => {
+      const run = gateRun.current;
       try {
         await exchangeTurnstileToken(token);
-        setTokenVersion((v) => v + 1);
       } catch {
-        // Minting failed — proceed anyway: the connect gate is fail-open until secrets are set,
-        // and if it isn't, the room screen surfaces the rejection.
+        // The server refused the challenge or could not be reached. Entering the room now
+        // would only loop on a rejected connection, so say so and offer a retry.
+        if (run === gateRun.current) failGate();
+        return;
       }
-      finishGate();
+      setTokenVersion((v) => v + 1);
+      if (run !== gateRun.current) return; // Cancelled while the exchange was in flight.
+      closeGate(true);
     },
-    [finishGate],
+    [closeGate, failGate],
   );
 
-  // Render/solve failure also falls through (fail-open friendly); explicit cancel aborts.
-  const handleTurnstileCancel = useCallback(() => {
-    setShowTurnstile(false);
-    setPendingCode(null);
+  const retryGate = useCallback(() => {
+    gateRun.current += 1;
+    setGate((g) =>
+      g.phase === 'failed' ? { phase: 'challenging', code: g.code, attempt: gateRun.current } : g,
+    );
   }, []);
+
+  const cancelGate = useCallback(() => closeGate(false), [closeGate]);
+  const continueWithoutToken = useCallback(() => closeGate(true), [closeGate]);
 
   let content: React.ReactNode;
   switch (screen.name) {
@@ -189,10 +240,15 @@ export default function App() {
       <StatusBar barStyle="dark-content" backgroundColor={palette.bg} />
       {content}
       <TurnstileModal
-        visible={showTurnstile}
+        visible={gate.phase !== 'hidden'}
+        failed={gate.phase === 'failed'}
+        attempt={gate.phase === 'hidden' ? 0 : gate.attempt}
         onToken={handleTurnstileToken}
-        onError={finishGate}
-        onCancel={handleTurnstileCancel}
+        onError={failGate}
+        onRetry={retryGate}
+        onCancel={cancelGate}
+        // A dev server runs with the connect gate off, so it can be entered without a token.
+        onContinueAnyway={IS_DEV_SERVER ? continueWithoutToken : undefined}
       />
     </SafeAreaView>
   );

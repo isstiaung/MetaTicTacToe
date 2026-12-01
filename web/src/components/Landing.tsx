@@ -1,6 +1,6 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 
-import type { Difficulty } from '@mtt/engine';
+import { DIFFICULTIES, DIFFICULTY_LABEL, type Difficulty } from '@mtt/engine';
 import { HelpButton } from './HelpButton';
 import { cn } from '../theme';
 
@@ -68,7 +68,7 @@ export function Landing({
             Computer difficulty
           </span>
           <div className="segmented" role="group" aria-labelledby="difficulty-label">
-            {(['easy', 'hard'] as const).map((level) => (
+            {DIFFICULTIES.map((level) => (
               <button
                 key={level}
                 type="button"
@@ -76,7 +76,7 @@ export function Landing({
                 aria-pressed={difficulty === level}
                 onClick={() => onChangeDifficulty(level)}
               >
-                {level === 'easy' ? 'Easy' : 'Hard'}
+                {DIFFICULTY_LABEL[level]}
               </button>
             ))}
           </div>

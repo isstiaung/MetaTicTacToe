@@ -1,11 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 
 /**
  * Cloudflare Workers adapter (via partyserver). One Durable Object instance == one match room.
  *
  * It stays intentionally thin: it parses messages, delegates every decision to the pure `reduce`
  * in `room.ts` (which reuses `@mtt/engine`), persists the room to DO storage so it survives
- * hibernation/eviction, and fans out replies/broadcasts. All testable logic lives in `room.ts`.
+ * hibernation/eviction, and fans out replies and the room state (to seated players only). All testable logic lives in `room.ts`.
  *
  * The Durable Object binding is named `Main`, which partyserver maps to the default party "main"
  * that partysocket uses — so the web and mobile clients connect unchanged.
@@ -140,6 +140,13 @@ export class GameServer extends Server<Env> {
       // Idle too long — free the room. `deleteAll` also removes the alarm.
       await this.ctx.storage.deleteAll();
       this.room = undefined;
+      // A tab left open all this time still holds a socket bound to a seat that no longer
+      // exists, and would never hear from the room again. Close it: the client reconnects and
+      // joins whatever room the code now names, like anyone else arriving.
+      for (const c of this.getConnections<ConnState>()) {
+        c.setState({});
+        c.close(1001, 'room expired');
+      }
       return;
     }
 
@@ -147,19 +154,33 @@ export class GameServer extends Server<Env> {
     if (move !== null && now + 1_000 >= move) {
       const result = applyTimeout(room, now);
       this.room = result.room;
-      if (result.broadcast) this.broadcast(JSON.stringify(syncMessage(this.room)));
+      if (result.broadcast) this.broadcastSync();
       await this.persist();
     }
 
     await this.syncAlarm();
   }
 
-  async onConnect(conn: Connection<ConnState>) {
-    const room = await this.getRoom();
-    // Send the current shared state right away; the client then sends `join` to claim a seat.
-    conn.send(JSON.stringify(syncMessage(room)));
+  async onConnect(_conn: Connection<ConnState>) {
+    // Nothing is sent yet: the room's state goes only to seated players (see `broadcastSync`),
+    // so a connection learns it by sending `join` and being given a seat.
+    await this.getRoom();
     // Ensure a cleanup alarm exists even for a connect-only room (no join yet).
     await this.syncAlarm();
+  }
+
+  /**
+   * Send the room's state to every connection that holds a seat. Connections that have not
+   * joined — or were refused because the room is full — get nothing, so knowing a room code is
+   * not enough to watch a game.
+   */
+  private broadcastSync(): void {
+    const room = this.room;
+    if (!room) return;
+    const sync = JSON.stringify(syncMessage(room));
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.state?.playerId && seatOfPlayer(room, c.state.playerId)) c.send(sync);
+    }
   }
 
   async onMessage(sender: Connection<ConnState>, raw: string | ArrayBuffer) {
@@ -190,7 +211,7 @@ export class GameServer extends Server<Env> {
 
     for (const m of result.reply) sender.send(JSON.stringify(m));
     if (result.reseated) this.sendSeats();
-    if (result.broadcast) this.broadcast(JSON.stringify(syncMessage(this.room)));
+    if (result.broadcast) this.broadcastSync();
     await this.persist();
     await this.syncAlarm();
   }
@@ -216,7 +237,7 @@ export class GameServer extends Server<Env> {
     const room = await this.getRoom();
     const result = disconnect(room, playerId, Date.now());
     this.room = result.room;
-    if (result.broadcast) this.broadcast(JSON.stringify(syncMessage(this.room)));
+    if (result.broadcast) this.broadcastSync();
     await this.persist();
     // If that was the last connection, syncAlarm pauses the clock; otherwise it
     // keeps running so the remaining player still gets an auto-move on timeout.

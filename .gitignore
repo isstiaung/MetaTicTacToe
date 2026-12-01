@@ -19,6 +19,8 @@ mobile/ios/
 
 # Test / coverage
 coverage/
+test-results/
+playwright-report/
 
 # Caches
 .vite/

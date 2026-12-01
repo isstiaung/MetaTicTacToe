@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 
 import {
   Linking,
@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { palette, radius, space, typography } from '@mtt/theme';
-import type { Difficulty } from '@mtt/engine';
+import { DIFFICULTIES, DIFFICULTY_LABEL, type Difficulty } from '@mtt/engine';
 import { Button } from '../components/Button';
 import { HelpButton } from '../components/HelpButton';
 import { TextField } from '../components/TextField';
@@ -59,7 +59,7 @@ export function LandingScreen({
             onPress={() => onStart('vs-computer')}
           />
           <View style={styles.toggle}>
-            {(['easy', 'hard'] as Difficulty[]).map((d) => {
+            {DIFFICULTIES.map((d) => {
               const selected = difficulty === d;
               return (
                 <Pressable
@@ -67,7 +67,7 @@ export function LandingScreen({
                   onPress={() => onChangeDifficulty(d)}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  accessibilityLabel={`${d === 'easy' ? 'Easy' : 'Hard'} difficulty`}
+                  accessibilityLabel={`${DIFFICULTY_LABEL[d]} difficulty`}
                   style={[
                     styles.toggleOption,
                     selected && styles.toggleOptionActive,
@@ -80,7 +80,7 @@ export function LandingScreen({
                       selected && styles.toggleLabelActive,
                     ]}
                   >
-                    {d === 'easy' ? 'Easy' : 'Hard'}
+                    {DIFFICULTY_LABEL[d]}
                   </Text>
                 </Pressable>
               );
@@ -172,7 +172,8 @@ const styles = StyleSheet.create({
   },
   toggleOption: {
     paddingVertical: space.sm,
-    paddingHorizontal: space.xl,
+    // Three options have to fit a 320pt-wide phone.
+    paddingHorizontal: space.lg,
     borderRadius: radius.pill,
   },
   toggleOptionActive: {

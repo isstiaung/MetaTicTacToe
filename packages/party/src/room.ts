@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 
 /**
  * Pure, framework-agnostic room logic for an online match.
@@ -287,7 +287,10 @@ export function reduce(
       const seat = connPlayerId ? seatOfPlayer(room, connPlayerId) : undefined;
       if (seat) {
         room = markOffline(room, seat, now);
-        room = { ...room, lastActivityAt: now };
+        // Leaving withdraws a rematch request: otherwise the player left behind could "accept"
+        // it and start a game against an empty seat. (A dropped connection keeps the request —
+        // that player may well be coming back.)
+        room = { ...room, rematch: { ...room.rematch, [seat]: false }, lastActivityAt: now };
       }
       return { room, reply: [], broadcast: Boolean(seat) };
     }

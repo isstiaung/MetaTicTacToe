@@ -9,7 +9,7 @@
 ![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
 ![Expo](https://img.shields.io/badge/Expo-000020?logo=expo&logoColor=white)
 ![Vitest](https://img.shields.io/badge/tested%20with-Vitest-6E9F18?logo=vitest&logoColor=white)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > This started life as a native Android (Java) app and was rewritten as a shared-engine web + mobile codebase.
 
@@ -28,7 +28,7 @@ You play on a 3×3 grid of nine small tic-tac-toe boards.
 ## Features
 
 - 🎮 **Local 2-player** (pass-and-play) on web and mobile
-- 🤖 **Vs-computer** with Easy and Hard difficulty (iterative-deepening minimax + alpha-beta)
+- 🤖 **Vs-computer** with Easy, Medium and Hard difficulty (iterative-deepening alpha-beta search)
 - 🌐 **Online PvP** — play a friend over the internet via a shareable link or room code (authoritative server, reconnect, rematch with sides swapped, claim the win if your opponent leaves)
 - 🧠 **One shared rules engine** — web, mobile, and the server can never disagree on the rules
 - 🎨 **Modern-minimal design** from a shared token system; the active board glows, finished boards fade
@@ -42,6 +42,7 @@ MetaTicTacToe/
 │  ├─ engine/   # @mtt/engine   — pure-TS rules + AI (no UI), with vitest tests
 │  ├─ theme/    # @mtt/theme    — shared modern-minimal design tokens
 │  ├─ protocol/ # @mtt/protocol — online wire types (shared by server + clients)
+│  ├─ client/   # @mtt/client   — online client state machine + socket driver (shared by both apps)
 │  └─ party/    # @mtt/party    — Cloudflare Workers server (partyserver, reuses the engine)
 ├─ web/         # Vite + React + TypeScript
 ├─ mobile/      # Expo (React Native) + TypeScript, Android target
@@ -52,13 +53,13 @@ MetaTicTacToe/
 
 ## Getting started
 
-**Prerequisites:** Node.js 20+ and npm. For the mobile app, the [Expo](https://docs.expo.dev/) tooling (`npx expo`), plus an Android emulator or the Expo Go app to run on a device.
+**Prerequisites:** Node.js 22+ and npm (20 is enough for everything except the local game server and the web end-to-end tests). For the mobile app, the [Expo](https://docs.expo.dev/) tooling (`npx expo`), plus an Android emulator or the Expo Go app to run on a device.
 
 ```bash
 git clone git@github.com:isstiaung/MetaTicTacToe.git
 cd MetaTicTacToe
-npm install        # installs the shared packages (engine, theme, protocol, party)
-npm test           # run the engine, protocol and server test suites
+npm install        # installs the shared packages (engine, theme, protocol, client, party)
+npm test           # run the engine, protocol, client and server test suites
 ```
 
 ### Run the web app
@@ -83,7 +84,8 @@ npm run typecheck
 ### Engine tests & types
 
 ```bash
-npm test           # vitest (rules, routing + free-move, win/draw, AI, room codes, server)
+npm test           # vitest (rules, routing + free-move, win/draw, AI, room codes, online client, server)
+cd web && npm run e2e   # Playwright: the web app in a real browser against a local game server
 npm run typecheck  # typecheck all shared packages
 ```
 
@@ -108,6 +110,10 @@ Point the clients at it:
 Deploy to your own Cloudflare account (free) with `npm run deploy -w @mtt/party` (`wrangler deploy`),
 then set the host values to the resulting `*.workers.dev` URL. See [`DEPLOY.md`](DEPLOY.md).
 
+> **Forking?** `packages/party/wrangler.jsonc` and `web/wrangler.jsonc` route to this project's own
+> domains (`party.mttt.isstiaung.me`, `mttt.isstiaung.me`). Change or remove their `routes` before
+> deploying to your account, or the deploy fails on a zone you don't own.
+
 ## Architecture
 
 The heart of the project is **`@mtt/engine`** — a small, pure, framework-agnostic TypeScript module that owns all the rules and the AI. It exposes an immutable `GameState` and functions like `createGame`, `applyMove` (throws on illegal moves), `getLegalMoves`, `isLegalMove`, and `chooseAiMove`. Both UIs hold one `GameState` and replace it via the engine — they never re-implement the rules.
@@ -128,4 +134,4 @@ The first version of MetaTicTacToe was a native Android app written in Java; it'
 
 ## License
 
-[**GPL-3.0-or-later**](LICENSE). MetaTicTacToe is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but **without any warranty** — see the [`LICENSE`](LICENSE) file for the full text.
+[**MIT**](LICENSE) © Sainath Rajagopal. You're free to use, copy, modify, and distribute this code, including commercially, as long as the copyright and license notice are kept. It comes **without any warranty** — see [`LICENSE`](LICENSE) for the full text.

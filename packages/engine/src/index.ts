@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 
 export type {
   Player,
@@ -9,6 +9,8 @@ export type {
   GameState,
   Difficulty,
 } from './types';
+
+export { DIFFICULTIES, DIFFICULTY_LABEL } from './types';
 
 export {
   LINES,
@@ -25,8 +27,8 @@ export {
   forfeit,
 } from './engine';
 
-export { chooseAiMove } from './ai';
-export type { AiLimits } from './ai';
+export { chooseAiMove, evaluatePosition, searchBestMove } from './ai';
+export type { AiLimits, SearchResult } from './ai';
 
 export { boardScore, gameSummaryText } from './summary';
 export type { BoardScore, SummaryOptions } from './summary';
