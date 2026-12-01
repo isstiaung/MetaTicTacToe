@@ -10,6 +10,8 @@ export type {
   Difficulty,
 } from './types';
 
+export { DIFFICULTIES, DIFFICULTY_LABEL } from './types';
+
 export {
   LINES,
   other,

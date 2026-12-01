@@ -28,7 +28,7 @@ You play on a 3×3 grid of nine small tic-tac-toe boards.
 ## Features
 
 - 🎮 **Local 2-player** (pass-and-play) on web and mobile
-- 🤖 **Vs-computer** with Easy and Hard difficulty (iterative-deepening minimax + alpha-beta)
+- 🤖 **Vs-computer** with Easy, Medium and Hard difficulty (iterative-deepening alpha-beta search)
 - 🌐 **Online PvP** — play a friend over the internet via a shareable link or room code (authoritative server, reconnect, rematch with sides swapped, claim the win if your opponent leaves)
 - 🧠 **One shared rules engine** — web, mobile, and the server can never disagree on the rules
 - 🎨 **Modern-minimal design** from a shared token system; the active board glows, finished boards fade

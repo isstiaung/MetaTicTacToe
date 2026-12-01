@@ -17,7 +17,7 @@ test('two players on one device take turns, each sent to the board the last move
   await expect(cell(page, 1, 1)).toBeDisabled();
 });
 
-for (const level of ['Easy', 'Hard'] as const) {
+for (const level of ['Easy', 'Medium', 'Hard'] as const) {
   test(`the computer (${level}) answers every move and always hands the board back`, async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: level, exact: true }).click();

@@ -39,7 +39,8 @@ Public API (`packages/engine/src/index.ts`):
 - Types: `Player` (`'X'|'O'`), `Cell` (`Player|null`), `Outcome` (`Player|'draw'|null`),
   `SubBoard` (`{cells: Cell[9]; winner: Outcome}`), `Move` (`{board; cell}`),
   `GameState` (`{boards: SubBoard[9]; currentPlayer; activeBoard: number|null; winner; lastMove}`),
-  `Difficulty` (`'easy'|'hard'`).
+  `Difficulty` (`'easy'|'medium'|'hard'`; `DIFFICULTIES` and `DIFFICULTY_LABEL` list and name
+  them — UIs render the picker from these, so a new level needs no UI change).
 - `createGame()` · `applyMove(state, board, cell)` (immutable, **throws on illegal move**) ·
   `getLegalMoves(state)` · `isLegalMove(state, board, cell)` · `allowedBoards(state)` ·
   `metaCells(state)` · `lineWinner(cells)` · `isFinished(subBoard)` · `other(player)` ·
@@ -56,7 +57,8 @@ Public API (`packages/engine/src/index.ts`):
   `i` is already finished, the opponent may play any unfinished board (`activeBoard === null`).
 - A sub-board is won by 3-in-a-row; its winner claims that meta cell. Three claimed meta cells in
   a line wins the game; all boards finished with no line is a draw.
-- AI: `easy` = mostly random (always grabs an immediate win) — beatable; `hard` = iterative-
+- AI: `easy` = mostly random (always grabs an immediate win) — beatable; `medium` = the `hard`
+  search capped at two plies (beats `easy`, loses to `hard`; the default); `hard` = iterative-
   deepening negamax with alpha-beta, bounded by a node budget and a ~250ms time cap. Every
   candidate is searched to the same depth before going deeper, and the deepest *completed* depth
   decides, so moves stay fast on slow phones without comparing moves at unequal depths. The
@@ -134,7 +136,12 @@ Durable Objects** (via `partyserver`; one Durable Object = one match room, keyed
   challenge (web: `web/src/online/Turnstile.tsx`; mobile: a WebView in
   `mobile/src/components/TurnstileModal.tsx`) and exchanging it at `POST /auth`; the socket reuses
   the token across reconnects, and both apps mint a fresh one before it expires while in a room
-  (web also keeps it in `sessionStorage` across refreshes). The pure token logic lives in
+  (web also keeps it in `sessionStorage` across refreshes). If the challenge or the exchange
+  fails, both apps **block with a retry** rather than enter a room that would be refused; mobile
+  additionally offers "Continue anyway" when pointed at a local dev server (`IS_DEV_SERVER`),
+  where the gate is off. Mobile's gate is one `Gate` union in `mobile/App.tsx`
+  (`hidden | challenging | failed`); a dismissed or failed token refresh is re-offered a minute
+  later. The pure token logic lives in
   `packages/party/src/auth.ts` (unit tested). The gate is **disabled until its secrets
   (`TURNSTILE_SECRET`, `AUTH_SECRET`) are set**, so dev and CI need no setup; with only
   `AUTH_SECRET` set, `/auth` fails closed (503) rather than mint unchallenged tokens. See

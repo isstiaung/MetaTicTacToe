@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Difficulty, GameState } from '@mtt/engine';
-import { applyMove, createGame, isLegalMove } from '@mtt/engine';
+import { DIFFICULTY_LABEL, applyMove, createGame, isLegalMove } from '@mtt/engine';
 import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from '@mtt/protocol';
 import { requestAiMove } from './ai/aiClient';
 import { Landing } from './components/Landing';
@@ -44,7 +44,7 @@ export function App() {
 
   const [screen, setScreen] = useState<Screen>(initialScreen);
   const [mode, setMode] = useState<Mode>(initialRoom ? 'online' : 'two-player');
-  const [difficulty, setDifficulty] = useState<Difficulty>('hard');
+  const [difficulty, setDifficulty] = useState<Difficulty>('medium');
   const [state, setState] = useState<GameState>(createGame);
   // The computer is "thinking" exactly when it is its turn. Derived, not stored: a stored flag
   // can disagree with the board (and once did, leaving the board locked on the human's turn).
@@ -188,7 +188,7 @@ export function App() {
   const modeLabel =
     mode === 'two-player'
       ? '2 Players'
-      : `vs Computer · ${difficulty === 'hard' ? 'Hard' : 'Easy'}`;
+      : `vs Computer · ${DIFFICULTY_LABEL[difficulty]}`;
 
   const result = state.winner; // 'X' | 'O' | 'draw' | null
 

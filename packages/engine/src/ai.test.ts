@@ -186,6 +186,48 @@ describe('hard search limits and strength', () => {
     expect(r.depth).toBe(1); // stopped as soon as the win was proven
   });
 
+  it('medium is a real middle: it beats easy and loses to hard', () => {
+    const play = (x: 'easy' | 'medium' | 'hard', o: 'easy' | 'medium' | 'hard', seed: number) => {
+      const r = rng(seed);
+      let s = createGame();
+      // A few random opening moves so the games differ.
+      for (let i = 0; i < 4; i += 1) {
+        const moves = getLegalMoves(s);
+        const m = moves[Math.floor(r() * moves.length)];
+        s = applyMove(s, m.board, m.cell);
+      }
+      while (!s.winner) {
+        const who = s.currentPlayer === 'X' ? x : o;
+        const m = chooseAiMove(s, who, r, { maxNodes: 50_000, maxTimeMs: Infinity })!;
+        s = applyMove(s, m.board, m.cell);
+      }
+      return s.winner;
+    };
+
+    let mediumOverEasy = 0;
+    let hardOverMedium = 0;
+    for (let g = 0; g < 6; g += 1) {
+      if (play('medium', 'easy', 200 + g) === 'X') mediumOverEasy += 1;
+      if (play('easy', 'medium', 300 + g) === 'O') mediumOverEasy += 1;
+      if (play('hard', 'medium', 400 + g) === 'X') hardOverMedium += 1;
+      if (play('medium', 'hard', 500 + g) === 'O') hardOverMedium += 1;
+    }
+    expect(mediumOverEasy).toBeGreaterThanOrEqual(10);
+    expect(hardOverMedium).toBeGreaterThanOrEqual(10);
+  });
+
+  it('medium never looks more than two plies ahead, whatever limits it is given', () => {
+    // A position where depth 2 and a deep search choose differently would be brittle to pin;
+    // instead check the cap directly: medium's move is exactly the depth-2 search's move.
+    for (const seed of [31, 32, 33, 34]) {
+      const s = randomPosition(seed, 20);
+      const capped = searchBestMove(s, { maxDepth: 2, maxNodes: Infinity, maxTimeMs: Infinity })!.move;
+      const wins = getLegalMoves(s).some((m) => applyMove(s, m.board, m.cell).winner === s.currentPlayer);
+      if (wins) continue; // an immediate win is taken before any search
+      expect(chooseAiMove(s, 'medium', Math.random, { maxDepth: 9, maxTimeMs: Infinity })).toEqual(capped);
+    }
+  });
+
   it('beats the easy AI from both seats', () => {
     for (const hardSeat of ['X', 'O'] as const) {
       for (let game = 0; game < 4; game += 1) {
