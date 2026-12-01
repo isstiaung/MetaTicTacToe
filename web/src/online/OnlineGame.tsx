@@ -8,6 +8,7 @@ import { MetaBoard } from '../components/MetaBoard';
 import { MatchStats } from '../components/MatchStats';
 import { ResultModal } from '../components/ResultModal';
 import { Score } from '../components/Score';
+import { hasConnectionTrouble } from '@mtt/client';
 import { roomShareUrl, useOnlineGame } from './useOnlineGame';
 import { AuthChallenge, useSessionToken } from './AuthChallenge';
 import { HelpButton } from '../components/HelpButton';
@@ -177,6 +178,33 @@ export function OnlineGame({ code, name, onLeave, onGameStart }: OnlineGameProps
     }
   };
 
+  // ----- Refused: the room already has two players -----
+  if (game.rejected) {
+    return (
+      <main className="game">
+        <div className="topbar">
+          <button type="button" className="btn btn--ghost" onClick={onLeave}>
+            &larr; Back
+          </button>
+          <span className="topbar__mode" style={{ color: 'var(--mtt-muted)', fontSize: 'var(--mtt-size-sm)' }}>
+            Online · {code}
+          </span>
+          <div className="topbar__actions">
+            <HelpButton />
+          </div>
+        </div>
+        <div className="lobby">
+          <h2 className="lobby__title">This game is full</h2>
+          <p className="lobby__sub">{error ?? 'This game already has two players.'}</p>
+          <p className="lobby__sub">Ask your friend for a new link, or start a game of your own.</p>
+          <button type="button" className="btn btn--primary" onClick={onLeave}>
+            Back to online menu
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   // ----- Lobby: connecting or waiting for the opponent -----
   if (status === 'waiting' || you === null) {
     const waitingForOpponent = you !== null && status === 'waiting';
@@ -221,6 +249,11 @@ export function OnlineGame({ code, name, onLeave, onGameStart }: OnlineGameProps
               <span className={cn('turn__mark', you === 'X' ? 'turn__mark--X' : 'turn__mark--O')}>
                 {you}
               </span>
+            </p>
+          )}
+          {hasConnectionTrouble(game) && (
+            <p className="status__hint" style={{ color: 'var(--mtt-danger)' }}>
+              Can’t reach the game server. Still trying — check your connection.
             </p>
           )}
           {error && <p className="status__hint" style={{ color: 'var(--mtt-danger)' }}>{error}</p>}

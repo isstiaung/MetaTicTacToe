@@ -1,31 +1,22 @@
 // SPDX-License-Identifier: MIT
 
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  type TextStyle,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Modal, Pressable, ScrollView, Share, Text, View, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { palette, radius, shadow, space, typography } from '@mtt/theme';
+import { palette, space } from '@mtt/theme';
 import { boardScore, type Player } from '@mtt/engine';
-import { HelpButton } from '../components/HelpButton';
+import { hasConnectionTrouble } from '@mtt/client';
 import { MatchStats } from '../components/MatchStats';
 import { MetaBoard } from '../components/MetaBoard';
 import { ResultOverlay } from '../components/ResultOverlay';
+import { RulesModal } from '../components/RulesModal';
 import { Score } from '../components/Score';
 import { Button } from '../components/Button';
 import { roomShareUrl } from '../online/links';
 import { useOnlineGame } from '../online/useOnlineGame';
-
-/** ~14% tint of `palette.danger` (#E5484D) for the urgent move-timer background. */
-const URGENT_TIMER_BG = 'rgba(229, 72, 77, 0.14)';
+import { loadRulesSeen, markRulesSeen } from '../prefs';
+import { ClaimWin, MoveTimer, SeatBadge, TopBar } from './OnlineGameParts';
+import { styles } from './OnlineGameScreen.styles';
 
 interface OnlineGameScreenProps {
   /** The room code to connect to (remounts the hook when it changes via `key`). */
@@ -34,7 +25,10 @@ interface OnlineGameScreenProps {
 }
 
 export function OnlineGameScreen({ code, onHome }: OnlineGameScreenProps) {
+  const game = useOnlineGame(code);
   const {
+    phase,
+    rejected,
     state,
     status,
     you,
@@ -50,7 +44,25 @@ export function OnlineGameScreen({ code, onHome }: OnlineGameScreenProps) {
     sendRematch,
     sendClaim,
     leave,
-  } = useOnlineGame(code);
+  } = game;
+
+  // Auto-show the rules once per install, the moment the first online game becomes playable
+  // (the server leaves the opening move untimed so there is time to read them).
+  const [showRules, setShowRules] = useState(false);
+  const playing = status === 'playing';
+  useEffect(() => {
+    if (!playing) return;
+    let active = true;
+    loadRulesSeen().then((seen) => {
+      if (active && !seen) {
+        setShowRules(true);
+        void markRulesSeen();
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [playing]);
 
   const { width } = useWindowDimensions();
   const boardWidth = Math.min(width - space.lg * 2, 420);
@@ -87,14 +99,41 @@ export function OnlineGameScreen({ code, onHome }: OnlineGameScreenProps) {
     }
   }, [roomCode]);
 
-  // --- Lobby / waiting -------------------------------------------------------
-  if (status === 'waiting') {
+  // --- Refused: the room already has two players ------------------------------
+  if (rejected) {
     return (
       <View style={styles.container}>
         <TopBar onHome={handleHome} />
         <View style={styles.lobbyBody}>
           <Text style={styles.lobbyTitle} allowFontScaling={false}>
-            Waiting for opponent…
+            This game is full
+          </Text>
+          <Text style={styles.lobbySub} allowFontScaling={false}>
+            {error ?? 'This game already has two players.'}
+          </Text>
+          <Text style={styles.lobbySub} allowFontScaling={false}>
+            Ask your friend for a new code, or start a game of your own.
+          </Text>
+        </View>
+        <View style={styles.footer}>
+          <Button label="Back" variant="secondary" onPress={handleHome} />
+        </View>
+      </View>
+    );
+  }
+
+  // --- Lobby / waiting -------------------------------------------------------
+  if (status === 'waiting' || you === null) {
+    return (
+      <View style={styles.container}>
+        <TopBar onHome={handleHome} />
+        <View style={styles.lobbyBody}>
+          <Text style={styles.lobbyTitle} allowFontScaling={false}>
+            {phase === 'joined'
+              ? 'Waiting for opponent…'
+              : phase === 'joining'
+                ? 'Joining game…'
+                : 'Connecting…'}
           </Text>
           <Text style={styles.lobbySub} allowFontScaling={false}>
             Share this code so a friend can join.
@@ -127,6 +166,11 @@ export function OnlineGameScreen({ code, onHome }: OnlineGameScreenProps) {
           <Text style={styles.connNote} allowFontScaling={false}>
             {connected ? 'Connected to room' : 'Connecting…'}
           </Text>
+          {hasConnectionTrouble(game) ? (
+            <Text style={styles.errorNote} allowFontScaling={false}>
+              Can’t reach the game server. Still trying — check your connection.
+            </Text>
+          ) : null}
           {error ? (
             <Text style={styles.errorNote} allowFontScaling={false}>
               {error}
@@ -312,6 +356,7 @@ export function OnlineGameScreen({ code, onHome }: OnlineGameScreenProps) {
         note={rematchNote}
         subtitle={forfeitNote}
       />
+      <RulesModal visible={showRules} onClose={() => setShowRules(false)} />
       <Modal
         visible={Boolean(state.winner) && rematchPending}
         transparent
@@ -332,349 +377,3 @@ export function OnlineGameScreen({ code, onHome }: OnlineGameScreenProps) {
     </View>
   );
 }
-
-/**
- * Live countdown for the current move, ticking once a second off the server's
- * absolute `deadline`. Informational only — the server auto-plays an `easy` move
- * when it lapses, and each `sync` re-supplies the deadline so this self-corrects.
- */
-function MoveTimer({ deadline, seat }: { deadline: number; seat: Player }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [deadline]);
-
-  const remaining = Math.max(0, deadline - now);
-  const totalSec = Math.ceil(remaining / 1000);
-  const label = `${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, '0')}`;
-  const urgent = remaining <= 15_000;
-  const color = urgent ? palette.danger : seat === 'X' ? palette.x : palette.o;
-  const bg = urgent ? URGENT_TIMER_BG : seat === 'X' ? palette.xSoft : palette.oSoft;
-
-  return (
-    <View style={[styles.moveTimer, { backgroundColor: bg }]}>
-      <Text style={[styles.moveTimerTime, { color }]} allowFontScaling={false}>
-        {label}
-      </Text>
-      <Text style={[styles.moveTimerUnit, { color }]} allowFontScaling={false}>
-        left
-      </Text>
-    </View>
-  );
-}
-
-/**
- * Shown to the player left behind while their opponent is offline mid-game: counts down the
- * grace period, then offers to end the game as a win by forfeit. The server re-checks the time.
- */
-function ClaimWin({ claimableAt, onClaim }: { claimableAt: number; onClaim: () => void }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  const seconds = Math.ceil((claimableAt - now) / 1000);
-  if (seconds > 0) {
-    return (
-      <Text style={styles.statusText} allowFontScaling={false}>
-        If they don’t return, you can claim the win in {seconds}s.
-      </Text>
-    );
-  }
-  return (
-    <View style={styles.statusActions}>
-      <Button label="Claim win" onPress={onClaim} />
-    </View>
-  );
-}
-
-function TopBar({ onHome }: { onHome: () => void }) {
-  return (
-    <View style={styles.topBar}>
-      <Pressable
-        onPress={onHome}
-        hitSlop={10}
-        style={styles.backBtn}
-        accessibilityRole="button"
-        accessibilityLabel="Back to home"
-      >
-        <Text style={styles.backText} allowFontScaling={false}>
-          ‹ Home
-        </Text>
-      </Pressable>
-      <View style={styles.topBarRightGroup}>
-        <Text style={styles.modeLabel} allowFontScaling={false}>
-          Online
-        </Text>
-        <HelpButton />
-      </View>
-    </View>
-  );
-}
-
-function SeatBadge({
-  label,
-  seat,
-  isYou,
-  active,
-  connected,
-  alignEnd,
-}: {
-  label: string;
-  seat: Player;
-  isYou: boolean;
-  active: boolean;
-  connected: boolean;
-  alignEnd?: boolean;
-}) {
-  const color = seat === 'X' ? palette.x : palette.o;
-  return (
-    <View style={[styles.seatBadge, alignEnd && styles.seatBadgeEnd]}>
-      <View style={styles.seatNameRow}>
-        <View
-          style={[
-            styles.seatDot,
-            { backgroundColor: connected ? color : palette.muted },
-          ]}
-        />
-        <Text
-          style={[styles.seatName, active && { color }]}
-          numberOfLines={1}
-          allowFontScaling={false}
-        >
-          {label}
-          {isYou ? ' (you)' : ''}
-        </Text>
-      </View>
-      <Text style={[styles.seatSeat, { color }]} allowFontScaling={false}>
-        {seat}
-      </Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingHorizontal: space.lg,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: space.md,
-  },
-  backBtn: {
-    paddingVertical: space.xs,
-    paddingRight: space.md,
-  },
-  backText: {
-    fontSize: typography.size.md,
-    color: palette.inkSoft,
-    fontWeight: typography.weight.medium as TextStyle['fontWeight'],
-  },
-  topBarRightGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-  },
-  modeLabel: {
-    fontSize: typography.size.sm,
-    color: palette.muted,
-    fontWeight: typography.weight.medium as TextStyle['fontWeight'],
-  },
-
-  // Lobby
-  lobbyBody: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-  },
-  lobbyTitle: {
-    fontSize: typography.size.lg,
-    fontWeight: typography.weight.bold as TextStyle['fontWeight'],
-    color: palette.ink,
-  },
-  lobbySub: {
-    fontSize: typography.size.sm,
-    color: palette.inkSoft,
-    textAlign: 'center',
-    marginBottom: space.sm,
-  },
-  codeChip: {
-    backgroundColor: palette.surface,
-    borderWidth: 1,
-    borderColor: palette.lineStrong,
-    borderRadius: radius.lg,
-    paddingVertical: space.lg,
-    paddingHorizontal: space.xxl,
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  codeChipText: {
-    fontSize: typography.size.xxl,
-    fontWeight: typography.weight.bold as TextStyle['fontWeight'],
-    color: palette.ink,
-    letterSpacing: 8,
-  },
-  codeChipHint: {
-    fontSize: typography.size.xs,
-    color: palette.muted,
-    letterSpacing: 0.5,
-  },
-  lobbyActions: {
-    alignSelf: 'stretch',
-    gap: space.sm,
-    paddingHorizontal: space.xl,
-    marginTop: space.xs,
-  },
-  connNote: {
-    fontSize: typography.size.sm,
-    color: palette.muted,
-    marginTop: space.sm,
-  },
-  errorNote: {
-    fontSize: typography.size.sm,
-    color: palette.danger,
-    textAlign: 'center',
-    paddingVertical: space.xs,
-  },
-  finePrint: {
-    fontSize: typography.size.xs,
-    color: palette.muted,
-    textAlign: 'center',
-  },
-
-  // Players header
-  playersRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.sm,
-    marginBottom: space.md,
-  },
-  seatBadge: {
-    flex: 1,
-    gap: 2,
-  },
-  seatBadgeEnd: {
-    alignItems: 'flex-end',
-  },
-  seatNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    maxWidth: '100%',
-  },
-  seatDot: {
-    width: 8,
-    height: 8,
-    borderRadius: radius.pill,
-  },
-  seatName: {
-    fontSize: typography.size.md,
-    fontWeight: typography.weight.semibold as TextStyle['fontWeight'],
-    color: palette.ink,
-    flexShrink: 1,
-  },
-  seatSeat: {
-    fontSize: typography.size.xs,
-    fontWeight: typography.weight.bold as TextStyle['fontWeight'],
-  },
-
-  // Scrollable play area
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    gap: space.lg,
-    paddingBottom: space.lg,
-  },
-
-  // Turn + status
-  statusBlock: {
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  turnPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.pill,
-  },
-  turnDot: {
-    width: 10,
-    height: 10,
-    borderRadius: radius.pill,
-  },
-  turnText: {
-    fontSize: typography.size.md,
-    fontWeight: typography.weight.semibold as TextStyle['fontWeight'],
-  },
-  moveTimer: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 5,
-    paddingVertical: space.xs,
-    paddingHorizontal: space.md,
-    borderRadius: radius.pill,
-  },
-  moveTimerTime: {
-    fontSize: typography.size.md,
-    fontWeight: typography.weight.bold as TextStyle['fontWeight'],
-    fontVariant: ['tabular-nums'],
-  },
-  moveTimerUnit: {
-    fontSize: typography.size.xs,
-    fontWeight: typography.weight.semibold as TextStyle['fontWeight'],
-    opacity: 0.7,
-  },
-  statusActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: space.sm,
-    marginTop: space.xs,
-  },
-  statusText: {
-    fontSize: typography.size.sm,
-    color: palette.inkSoft,
-  },
-
-  boardWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  footer: {
-    paddingVertical: space.lg,
-  },
-
-  rematchBackdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    padding: space.xl,
-  },
-  rematchCard: {
-    backgroundColor: palette.surface,
-    borderRadius: radius.lg,
-    paddingVertical: space.lg,
-    paddingHorizontal: space.lg,
-    gap: space.sm,
-    alignItems: 'center',
-    shadowColor: shadow.card.shadowColor,
-    shadowOpacity: shadow.card.shadowOpacity,
-    shadowRadius: shadow.card.shadowRadius,
-    shadowOffset: shadow.card.shadowOffset,
-    elevation: shadow.card.elevation,
-  },
-  rematchText: {
-    fontSize: typography.size.sm,
-    color: palette.inkSoft,
-    textAlign: 'center',
-  },
-});

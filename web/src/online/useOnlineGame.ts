@@ -1,40 +1,28 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Online (internet PvP) game hook.
+ * Online (internet PvP) game hook, plus the web app's identity and room-link helpers.
  *
- * Encapsulates the PartyKit connection lifecycle and the wire protocol so the UI
- * only sees plain React state. The server is authoritative: clients render the
- * `sync.game` it broadcasts and never call `applyMove` themselves.
- *
- * Flow:
- *  1. A stable `playerId` (persisted) identifies this player across reconnects so
- *     the server can re-seat them.
- *  2. On socket `open` we send `join {playerId, name}` — also on every automatic
- *     reconnect (partysocket reconnects for us).
- *  3. `assigned` stores our seat (re-sent when seats swap on a rematch); `sync` drives
- *     game/status/players/rematch/claim; `error` with `not_joined` triggers a re-join,
- *     everything else surfaces a note.
+ * The connection lifecycle and wire protocol live in `@mtt/client` — an explicit state machine
+ * (`idle → connecting → joining → joined`, or `rejected`) shared with the mobile app and unit
+ * tested there. This hook only supplies the browser-specific parts: a `partysocket` connection,
+ * the persisted identity, and a React subscription. The server is authoritative: the UI renders
+ * the `sync` it broadcasts and never calls `applyMove` itself.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PartySocket } from 'partysocket';
-import { createGame } from '@mtt/engine';
+import { createOnlineClient, toView } from '@mtt/client';
+import type { OnlineView } from '@mtt/client';
 import { isValidRoomCode, normalizeRoomCode } from '@mtt/protocol';
 import { currentSessionToken } from './auth';
-import type { GameState } from '@mtt/engine';
-import type {
-  ClientMessage,
-  RematchState,
-  RoomPlayers,
-  RoomStatus,
-  Seat,
-  ServerMessage,
-} from '@mtt/protocol';
 
 const PARTYKIT_HOST = import.meta.env.VITE_PARTYKIT_HOST ?? '127.0.0.1:1999';
 
 const PLAYER_ID_KEY = 'mtt.playerId';
 const NAME_KEY = 'mtt.name';
+
+/** The id for this page load when storage is unavailable — one id, so reconnects keep the seat. */
+let ephemeralId: string | null = null;
 
 /** Read (and lazily create) the stable player id persisted in localStorage. */
 export function getPlayerId(): string {
@@ -46,8 +34,9 @@ export function getPlayerId(): string {
     }
     return id;
   } catch {
-    // Private mode / storage disabled: fall back to an ephemeral id.
-    return crypto.randomUUID();
+    // Private mode / storage disabled: fall back to an id that lasts until the page is closed.
+    ephemeralId ??= crypto.randomUUID();
+    return ephemeralId;
   }
 }
 
@@ -119,22 +108,8 @@ export function setRoomInUrl(code: string | null): void {
   }
 }
 
-export interface OnlineGame {
-  state: GameState;
-  status: RoomStatus;
-  you: Seat | null;
-  players: RoomPlayers;
-  rematch: RematchState;
-  connected: boolean;
-  code: string;
-  /** Epoch-ms deadline for the current move (server auto-plays on lapse), or null. */
-  turnDeadline: number | null;
-  /** Epoch-ms from which we may claim the win (opponent offline that long), or null. */
-  claimableAt: number | null;
-  /** The seat that lost by forfeit, or null. */
-  forfeit: Seat | null;
-  /** A transient, human-readable error surfaced to the UI (e.g. illegal move). */
-  error: string | null;
+/** What the online screens render: the session view plus the actions a player can take. */
+export interface OnlineGame extends OnlineView {
   sendMove: (board: number, cell: number) => void;
   sendRematch: () => void;
   sendClaim: () => void;
@@ -143,157 +118,43 @@ export interface OnlineGame {
 
 /**
  * Connect to the room identified by `code`. Pass an empty `code` to stay
- * disconnected (used before the player has created/joined a room).
+ * disconnected (used before the player holds a session token).
  */
 export function useOnlineGame(code: string, name: string): OnlineGame {
-  const [state, setState] = useState<GameState>(createGame);
-  const [status, setStatus] = useState<RoomStatus>('waiting');
-  const [you, setYou] = useState<Seat | null>(null);
-  const [players, setPlayers] = useState<RoomPlayers>({});
-  const [rematch, setRematch] = useState<RematchState>({ X: false, O: false });
-  const [connected, setConnected] = useState(false);
-  const [turnDeadline, setTurnDeadline] = useState<number | null>(null);
-  const [claimableAt, setClaimableAt] = useState<number | null>(null);
-  const [forfeit, setForfeit] = useState<Seat | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const socketRef = useRef<PartySocket | null>(null);
-  // Keep the latest name in a ref so a reconnect always joins with the current
-  // name without forcing the socket effect to tear down on each keystroke.
+  // The latest name, read when a session starts, without reconnecting on each keystroke.
   const nameRef = useRef(name);
   nameRef.current = name;
 
-  const send = useCallback((msg: ClientMessage) => {
-    const socket = socketRef.current;
-    if (socket && socket.readyState === socket.OPEN) {
-      socket.send(JSON.stringify(msg));
-    }
-  }, []);
-
-  const join = useCallback(() => {
-    send({ type: 'join', playerId: getPlayerId(), name: nameRef.current });
-  }, [send]);
-
-  useEffect(() => {
-    if (!code) {
-      socketRef.current = null;
-      return;
-    }
-
-    // Reset per-room view state when (re)connecting to a code.
-    setYou(null);
-    setError(null);
-    setConnected(false);
-
-    // `query` runs on every (re)connect: attach the cached session token so the
-    // server's connect gate lets us through. The token is minted on the online menu.
-    const socket = new PartySocket({
-      host: PARTYKIT_HOST,
-      room: code,
-      query: async () => ({ token: currentSessionToken() }),
-    });
-    socketRef.current = socket;
-
-    const onOpen = () => {
-      setConnected(true);
-      setError(null);
-      // Claim (or reclaim) our seat — runs on first open and every reconnect.
-      send({ type: 'join', playerId: getPlayerId(), name: nameRef.current });
-    };
-
-    const onMessage = (event: MessageEvent) => {
-      let msg: ServerMessage;
-      try {
-        msg = JSON.parse(event.data as string) as ServerMessage;
-      } catch {
-        return;
-      }
-      switch (msg.type) {
-        case 'assigned':
-          setYou(msg.you);
-          break;
-        case 'sync':
-          setState(msg.game);
-          setStatus(msg.status);
-          setPlayers(msg.players);
-          setRematch(msg.rematch);
-          setTurnDeadline(msg.turnDeadline);
-          setClaimableAt(msg.claimableAt);
-          setForfeit(msg.forfeit);
-          break;
-        case 'error':
-          if (msg.code === 'not_joined') {
-            join();
-          } else {
-            setError(msg.message);
-          }
-          break;
-      }
-    };
-
-    const onClose = () => setConnected(false);
-
-    socket.addEventListener('open', onOpen);
-    socket.addEventListener('message', onMessage);
-    socket.addEventListener('close', onClose);
-
-    return () => {
-      socket.removeEventListener('open', onOpen);
-      socket.removeEventListener('message', onMessage);
-      socket.removeEventListener('close', onClose);
-      // Best-effort notify the server, then tear the socket down.
-      try {
-        if (socket.readyState === socket.OPEN) {
-          socket.send(JSON.stringify({ type: 'leave' } satisfies ClientMessage));
-        }
-      } catch {
-        // ignore
-      }
-      socket.close();
-      socketRef.current = null;
-    };
-    // Only re-establish the connection when the room code changes; name updates
-    // ride along via nameRef without reconnecting.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code]);
-
-  const sendMove = useCallback(
-    (board: number, cell: number) => {
-      setError(null);
-      send({ type: 'move', board, cell });
-    },
-    [send],
+  const [client] = useState(() =>
+    createOnlineClient({
+      identity: () => ({ playerId: getPlayerId(), name: nameRef.current }),
+      // `query` runs on every (re)connect: attach the cached session token so the server's
+      // connect gate lets us through.
+      openSocket: (room) =>
+        new PartySocket({
+          host: PARTYKIT_HOST,
+          room,
+          query: async () => ({ token: currentSessionToken() }),
+        }),
+    }),
   );
 
-  const sendRematch = useCallback(() => {
-    setError(null);
-    send({ type: 'rematch' });
-  }, [send]);
+  // Connect when a code is given; leave (telling the server) when it changes or we unmount.
+  useEffect(() => {
+    if (!code) return;
+    client.connect(code);
+    return () => client.leave();
+  }, [client, code]);
 
-  const sendClaim = useCallback(() => {
-    setError(null);
-    send({ type: 'claim' });
-  }, [send]);
+  const session = useSyncExternalStore(client.subscribe, client.getState);
+  const view = useMemo(() => toView(session), [session]);
 
-  const leave = useCallback(() => {
-    send({ type: 'leave' });
-  }, [send]);
+  const sendMove = useCallback(
+    (board: number, cell: number) => client.send({ type: 'move', board, cell }),
+    [client],
+  );
+  const sendRematch = useCallback(() => client.send({ type: 'rematch' }), [client]);
+  const sendClaim = useCallback(() => client.send({ type: 'claim' }), [client]);
 
-  return {
-    state,
-    status,
-    you,
-    players,
-    rematch,
-    connected,
-    code,
-    turnDeadline,
-    claimableAt,
-    forfeit,
-    error,
-    sendMove,
-    sendRematch,
-    sendClaim,
-    leave,
-  };
+  return { ...view, code, sendMove, sendRematch, sendClaim, leave: client.leave };
 }

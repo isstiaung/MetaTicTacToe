@@ -37,6 +37,10 @@ export default function App() {
   // Bumped on every freshly minted token, to schedule its refresh.
   const [tokenVersion, setTokenVersion] = useState(0);
 
+  // Identifies the current gate attempt. Cancelling bumps it, so a token exchange that was
+  // already in flight can tell it was abandoned and must not enter the room.
+  const gateRun = useRef(0);
+
   // Latest name for the (mount-bound) deep-link listener to read without re-subscribing.
   const nameRef = useRef(name);
   nameRef.current = name;
@@ -108,13 +112,15 @@ export default function App() {
 
   const handleTurnstileToken = useCallback(
     async (token: string) => {
+      const run = gateRun.current;
       try {
         await exchangeTurnstileToken(token);
         setTokenVersion((v) => v + 1);
       } catch {
         // Minting failed — proceed anyway: the connect gate is fail-open until secrets are set,
-        // and if it isn't, the room screen surfaces the rejection.
+        // and if it isn't, the room screen reports that it can't reach the server.
       }
+      if (run !== gateRun.current) return; // Cancelled while the exchange was in flight.
       finishGate();
     },
     [finishGate],
@@ -122,6 +128,7 @@ export default function App() {
 
   // Render/solve failure also falls through (fail-open friendly); explicit cancel aborts.
   const handleTurnstileCancel = useCallback(() => {
+    gateRun.current += 1;
     setShowTurnstile(false);
     setPendingCode(null);
   }, []);

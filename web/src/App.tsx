@@ -46,7 +46,13 @@ export function App() {
   const [mode, setMode] = useState<Mode>(initialRoom ? 'online' : 'two-player');
   const [difficulty, setDifficulty] = useState<Difficulty>('hard');
   const [state, setState] = useState<GameState>(createGame);
-  const [thinking, setThinking] = useState(false);
+  // The computer is "thinking" exactly when it is its turn. Derived, not stored: a stored flag
+  // can disagree with the board (and once did, leaving the board locked on the human's turn).
+  const thinking =
+    screen === 'game' &&
+    mode === 'vs-computer' &&
+    state.winner === null &&
+    state.currentPlayer !== HUMAN;
   // Whether the player has dismissed the result dialog (game stays over).
   const [resultDismissed, setResultDismissed] = useState(false);
   // The rules explainer (also openable any time via the "?" button).
@@ -84,7 +90,6 @@ export function App() {
       genRef.current += 1;
       setMode(nextMode);
       setState(createGame());
-      setThinking(false);
       setResultDismissed(false);
       setScreen('game');
       maybeAutoShowRules();
@@ -95,13 +100,11 @@ export function App() {
   const resetGame = useCallback(() => {
     genRef.current += 1;
     setState(createGame());
-    setThinking(false);
     setResultDismissed(false);
   }, []);
 
   const goHome = useCallback(() => {
     genRef.current += 1;
-    setThinking(false);
     setRoomInUrl(null);
     setScreen('landing');
   }, []);
@@ -142,39 +145,32 @@ export function App() {
     setScreen('online-menu');
   }, []);
 
-  // Apply a human (or 2-player) move. Guarded by isLegalMove and the thinking
-  // lock so clicks during the AI's turn are ignored.
+  // Apply a human (or 2-player) move. Checked against the latest state inside the updater, so
+  // a click can never be played as the computer's move, however the renders interleave.
   const handlePlay = useCallback(
     (board: number, cell: number) => {
-      if (thinking) return;
       setState((prev) => {
+        if (mode === 'vs-computer' && prev.currentPlayer !== HUMAN) return prev;
         if (!isLegalMove(prev, board, cell)) return prev;
         return applyMove(prev, board, cell);
       });
     },
-    [thinking],
+    [mode],
   );
 
-  // After every state change, if it is the computer's turn, compute its move in a
-  // Web Worker so the minimax never blocks the page. A "thinking" flag locks the
-  // board meanwhile.
+  // Whenever it is the computer's turn, compute its move in a Web Worker so the search never
+  // blocks the page. The board is locked meanwhile (`thinking`).
   useEffect(() => {
-    if (screen !== 'game') return;
-    if (mode !== 'vs-computer') return;
-    if (state.winner !== null) return;
-    if (state.currentPlayer === HUMAN) return;
+    if (!thinking) return;
 
     const gen = genRef.current;
     let cancelled = false;
-    setThinking(true);
 
     // A short floor so the human's mark paints and settles before the reply lands.
     const minDelay = new Promise((resolve) => setTimeout(resolve, 220));
     void Promise.all([requestAiMove(state, difficulty), minDelay]).then(([move]) => {
       // A reset / home / new mode happened while we were thinking — abandon.
       if (cancelled || gen !== genRef.current) return;
-
-      setThinking(false);
       if (!move) return;
       setState((prev) => {
         // Re-validate against the latest state before committing.
@@ -187,7 +183,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [screen, mode, state, difficulty]);
+  }, [thinking, state, difficulty]);
 
   const modeLabel =
     mode === 'two-player'
