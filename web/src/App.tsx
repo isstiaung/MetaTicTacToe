@@ -23,7 +23,8 @@ import { installThemeVars } from './theme';
 
 installThemeVars();
 
-type Mode = 'two-player' | 'vs-computer' | 'online';
+/** The local (same-device) game modes. Online play is its own set of screens. */
+type Mode = 'two-player' | 'vs-computer';
 type Screen = 'landing' | 'game' | 'online-menu' | 'online-join' | 'online-game';
 
 /** localStorage flag: the rules explainer has auto-shown once already. */
@@ -43,7 +44,7 @@ export function App() {
     : 'landing';
 
   const [screen, setScreen] = useState<Screen>(initialScreen);
-  const [mode, setMode] = useState<Mode>(initialRoom ? 'online' : 'two-player');
+  const [mode, setMode] = useState<Mode>('two-player');
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
   const [state, setState] = useState<GameState>(createGame);
   // The computer is "thinking" exactly when it is its turn. Derived, not stored: a stored flag
@@ -86,7 +87,7 @@ export function App() {
   }, []);
 
   const startGame = useCallback(
-    (nextMode: 'two-player' | 'vs-computer') => {
+    (nextMode: Mode) => {
       genRef.current += 1;
       setMode(nextMode);
       setState(createGame());
@@ -115,7 +116,6 @@ export function App() {
   }, []);
 
   const openOnlineMenu = useCallback(() => {
-    setMode('online');
     setOnlineCode('');
     setRoomInUrl(null);
     setScreen('online-menu');

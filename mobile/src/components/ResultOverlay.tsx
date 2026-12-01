@@ -38,6 +38,8 @@ interface ResultOverlayProps {
   onDismiss: () => void;
   /** Label for the primary action (online: "Rematch" / "Accept rematch"). */
   playAgainLabel?: string;
+  /** Disable the primary action (online: a rematch can't be sent while reconnecting). */
+  playAgainDisabled?: boolean;
   /** An informational line above the actions (online), e.g. "Bob wants a rematch!". */
   note?: string;
   /** Overrides the line under the score, e.g. to explain a win by forfeit. */
@@ -52,6 +54,7 @@ export function ResultOverlay({
   onHome,
   onDismiss,
   playAgainLabel = 'Play again',
+  playAgainDisabled = false,
   note,
   subtitle,
 }: ResultOverlayProps) {
@@ -135,7 +138,7 @@ export function ResultOverlay({
           ) : null}
 
           <View style={styles.actions}>
-            <Button label={playAgainLabel} onPress={onPlayAgain} />
+            <Button label={playAgainLabel} onPress={onPlayAgain} disabled={playAgainDisabled} />
             <Button label="Share" variant="secondary" onPress={handleShare} />
             <Button
               label={copied ? 'Copied!' : 'Copy result'}

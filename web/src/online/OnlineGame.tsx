@@ -302,11 +302,14 @@ export function OnlineGame({ code, name, onLeave, onGameStart }: OnlineGameProps
   const iAskedRematch = rematch[you];
   const opponentAskedRematch = rematch[opponentSeat];
   const rematchLabel = opponentAskedRematch && !iAskedRematch ? 'Accept rematch' : 'Rematch';
-  const pendingNote = iAskedRematch
-    ? opponentConnected
-      ? 'Waiting for opponent to accept'
-      : `Waiting for ${opponentName} to come back`
-    : undefined;
+  // While our own link is down a request can't be sent, so the button is disabled with the reason.
+  const pendingNote = !connected
+    ? 'Reconnecting'
+    : iAskedRematch
+      ? opponentConnected
+        ? 'Waiting for opponent to accept'
+        : `Waiting for ${opponentName} to come back`
+      : undefined;
   let rematchNote: string | undefined;
   if (gameOver && !iAskedRematch) {
     if (!opponentConnected) rematchNote = `${opponentName} has left the room.`;
@@ -396,7 +399,7 @@ export function OnlineGame({ code, name, onLeave, onGameStart }: OnlineGameProps
                 type="button"
                 className="btn btn--secondary"
                 onClick={sendRematch}
-                disabled={iAskedRematch}
+                disabled={iAskedRematch || !connected}
               >
                 {iAskedRematch ? 'Rematch requested' : rematchLabel}
               </button>

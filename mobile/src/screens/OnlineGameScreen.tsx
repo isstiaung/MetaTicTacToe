@@ -238,7 +238,9 @@ export function OnlineGameScreen({ code, onHome }: OnlineGameScreenProps) {
   const rematchLabel = oppAsked && !youAsked ? 'Accept rematch' : 'Rematch';
   let rematchNote: string | undefined;
   if (state.winner && !youAsked) {
-    if (!opponentOnline) rematchNote = `${opponentName} has left the room.`;
+    // While our own link is down a request can't be sent: disable the button and say why.
+    if (!connected) rematchNote = 'Reconnecting…';
+    else if (!opponentOnline) rematchNote = `${opponentName} has left the room.`;
     else if (oppAsked) rematchNote = `${opponentName} wants a rematch!`;
   }
   const forfeitNote = forfeit ? `${nameOf(forfeit)} left the game.` : undefined;
@@ -308,7 +310,12 @@ export function OnlineGameScreen({ code, onHome }: OnlineGameScreenProps) {
           {state.winner && resultDismissed && !youAsked ? (
             <>
               <View style={styles.statusActions}>
-                <Button label={rematchLabel} variant="secondary" onPress={sendRematch} />
+                <Button
+                  label={rematchLabel}
+                  variant="secondary"
+                  onPress={sendRematch}
+                  disabled={!connected}
+                />
                 <Button
                   label="Show result"
                   variant="ghost"
@@ -353,6 +360,7 @@ export function OnlineGameScreen({ code, onHome }: OnlineGameScreenProps) {
         onHome={handleHome}
         onDismiss={() => setResultDismissed(true)}
         playAgainLabel={rematchLabel}
+        playAgainDisabled={!connected}
         note={rematchNote}
         subtitle={forfeitNote}
       />

@@ -91,3 +91,40 @@ test('a first-time visitor with a shared link is asked for a name, then joins', 
   await expect(ann.getByLabel('Players')).toContainText('Dee');
   await expect(guest.getByLabel('Players')).toContainText('Dee (You)');
 });
+
+test('a full game ends for both players, and a rematch swaps who moves first', async ({ browser }) => {
+  test.slow();
+  const ann = await newPlayer(browser, 'Ann');
+  const bo = await newPlayer(browser, 'Bo');
+  const code = await host(ann);
+  await bo.goto(`/?room=${code}`);
+  await expect(bo.getByLabel('Players')).toContainText('Bo (You)');
+
+  // Whoever's turn it is plays their first open cell, until the game is over.
+  const over = ann.getByRole('dialog');
+  for (let move = 0; move < 81 && !(await over.isVisible()); move += 1) {
+    const mover = (await playableCells(ann).count()) > 0 ? ann : bo;
+    const marks = ann.locator('.cell--X, .cell--O');
+    const before = await marks.count();
+    await playableCells(mover).first().click();
+    await expect(marks).toHaveCount(before + 1);
+  }
+  await expect(over).toBeVisible();
+  await expect(bo.getByRole('dialog')).toBeVisible();
+  await expect(playableCells(ann)).toHaveCount(0);
+  await expect(playableCells(bo)).toHaveCount(0);
+
+  // Ann asks; Bo is told and accepts; a fresh game starts with the seats swapped.
+  await ann.getByRole('dialog').getByRole('button', { name: 'Rematch' }).click();
+  await expect(ann.getByText('Waiting for opponent to accept')).toBeVisible();
+  await expect(bo.getByText('Ann wants a rematch!')).toBeVisible();
+  await bo.getByRole('dialog').getByRole('button', { name: 'Accept rematch' }).click();
+
+  for (const page of [ann, bo]) {
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.cell--X, .cell--O')).toHaveCount(0);
+  }
+  // Bo was O and now opens as X.
+  await expect(playableCells(bo)).toHaveCount(81);
+  await expect(playableCells(ann)).toHaveCount(0);
+});
