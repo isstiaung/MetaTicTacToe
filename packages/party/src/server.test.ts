@@ -42,6 +42,10 @@ class FakeConnection {
   setState(state: { playerId?: string }) {
     this.state = state;
   }
+  closed: { code?: number; reason?: string } | null = null;
+  close(code?: number, reason?: string) {
+    this.closed = { code, reason };
+  }
   lastSync() {
     const sync = [...this.sent].reverse().find((m) => m.type === 'sync');
     if (sync?.type !== 'sync') throw new Error('no sync received');
@@ -71,7 +75,8 @@ function fakeStorage() {
 }
 
 function harness() {
-  const server = new GameServer({ storage: fakeStorage() } as never, {} as never);
+  const storage = fakeStorage();
+  const server = new GameServer({ storage } as never, {} as never);
   const live = (server as unknown as { connections: Map<string, FakeConnection> }).connections;
   let nextId = 0;
   return {
@@ -89,6 +94,12 @@ function harness() {
     send(conn: FakeConnection, msg: unknown) {
       return server.onMessage(conn as unknown as Conn, typeof msg === 'string' ? msg : JSON.stringify(msg));
     },
+    /** When the Durable Object alarm is set to fire, or null. */
+    alarm: () => storage.getAlarm(),
+    /** Fire the alarm as the runtime would. */
+    fireAlarm: () => server.onAlarm(),
+    /** The persisted room, or undefined once it has been freed. */
+    stored: () => storage.get('room'),
   };
 }
 
@@ -170,6 +181,175 @@ describe('connection-aware presence', () => {
     const friend = await h.open();
     await h.send(friend, join('p2', 'Bob'));
     expect(friend.seats()).toEqual(['O']);
+  });
+});
+
+describe('who is sent the room state', () => {
+  it('sends nothing on connect — a room code alone is not enough to watch a game', async () => {
+    const h = harness();
+    const alice = await h.open();
+    const bob = await h.open();
+    await h.send(alice, join('p1', 'Alice'));
+    await h.send(bob, join('p2', 'Bob'));
+
+    const lurker = await h.open();
+    await h.send(alice, { type: 'move', board: 4, cell: 4 });
+    expect(lurker.sent).toEqual([]);
+    expect(bob.lastSync().game.lastMove).toEqual({ board: 4, cell: 4 });
+  });
+
+  it('keeps a refused third player in the dark too', async () => {
+    const h = harness();
+    const alice = await h.open();
+    const bob = await h.open();
+    const carol = await h.open();
+    await h.send(alice, join('p1', 'Alice'));
+    await h.send(bob, join('p2', 'Bob'));
+    await h.send(carol, join('p3', 'Carol'));
+    await h.send(alice, { type: 'move', board: 4, cell: 4 });
+
+    expect(carol.sent).toEqual([
+      { type: 'error', code: 'room_full', message: 'This game already has two players.' },
+    ]);
+  });
+
+  it('sends a joiner their seat first, then the state', async () => {
+    const h = harness();
+    const alice = await h.open();
+    await h.send(alice, join('p1', 'Alice'));
+    expect(alice.sent.map((m) => m.type)).toEqual(['assigned', 'sync']);
+  });
+
+  it('stops sending to a socket once it has left', async () => {
+    const h = harness();
+    const alice = await h.open();
+    const bob = await h.open();
+    await h.send(alice, join('p1', 'Alice'));
+    await h.send(bob, join('p2', 'Bob'));
+    await h.send(bob, { type: 'leave' });
+    const seen = bob.sent.length;
+    await h.send(alice, { type: 'move', board: 4, cell: 4 });
+    expect(bob.sent.length).toBe(seen);
+  });
+});
+
+describe('alarm (move clock + idle cleanup)', () => {
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+
+  async function playing(h: ReturnType<typeof harness>) {
+    const alice = await h.open();
+    const bob = await h.open();
+    await h.send(alice, join('p1', 'Alice'));
+    await h.send(bob, join('p2', 'Bob'));
+    await h.send(alice, { type: 'move', board: 4, cell: 4 }); // starts the clock (opening is untimed)
+    return { alice, bob };
+  }
+
+  it('arms the move deadline while a game is being watched', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const h = harness();
+      const { alice } = await playing(h);
+      expect(alice.lastSync().turnDeadline).toBe(1_000_000 + 2 * MIN);
+      expect(await h.alarm()).toBe(1_000_000 + 2 * MIN);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('auto-plays for a player who runs out of time, then re-arms for the next turn', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const h = harness();
+      const { alice, bob } = await playing(h);
+      vi.setSystemTime(1_000_000 + 2 * MIN);
+      await h.fireAlarm();
+
+      const sync = alice.lastSync();
+      expect(sync.game.currentPlayer).toBe('X'); // O was moved for
+      expect(sync.game.lastMove?.board).toBe(4); // …in the board X routed them to
+      expect(bob.lastSync()).toEqual(sync);
+      expect(await h.alarm()).toBe(1_000_000 + 4 * MIN);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does nothing if it fires before any deadline is due', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const h = harness();
+      const { alice } = await playing(h);
+      const before = alice.sent.length;
+      vi.setSystemTime(1_000_000 + MIN);
+      await h.fireAlarm();
+      expect(alice.sent.length).toBe(before);
+      expect(await h.alarm()).toBe(1_000_000 + 2 * MIN);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses the move clock once nobody is connected, leaving only the cleanup alarm', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const h = harness();
+      const { alice, bob } = await playing(h);
+      await h.close(alice);
+      await h.close(bob);
+      expect(await h.alarm()).toBe(1_000_000 + 6 * HOUR);
+
+      // A returning player gets a fresh clock rather than an instant auto-move.
+      vi.setSystemTime(1_000_000 + HOUR);
+      const back = await h.open();
+      await h.send(back, join('p2', 'Bob'));
+      expect(back.lastSync().game.lastMove).toEqual({ board: 4, cell: 4 });
+      expect(back.lastSync().turnDeadline).toBe(1_000_000 + HOUR + 2 * MIN);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps auto-playing while one player is still there to watch', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const h = harness();
+      const { alice, bob } = await playing(h);
+      await h.close(bob);
+      vi.setSystemTime(1_000_000 + 2 * MIN);
+      await h.fireAlarm();
+      expect(alice.lastSync().game.currentPlayer).toBe('X');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('frees a room that has been idle for six hours, so its code starts fresh', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const h = harness();
+      const alice = await h.open();
+      await h.send(alice, join('p1', 'Alice'));
+      expect(await h.alarm()).toBe(1_000_000 + 6 * HOUR);
+
+      vi.setSystemTime(1_000_000 + 6 * HOUR);
+      await h.fireAlarm();
+      expect(await h.alarm()).toBeNull();
+      expect(await h.stored()).toBeUndefined();
+      // Alice's tab was still open: her socket is closed (so her client rejoins) and unbound
+      // (so that close does not touch the room that replaces this one).
+      expect(alice.closed).toEqual({ code: 1001, reason: 'room expired' });
+      expect(alice.state).toEqual({});
+
+      // The same code now belongs to whoever joins next.
+      const dave = await h.open();
+      await h.send(dave, join('p9', 'Dave'));
+      expect(dave.seats()).toEqual(['X']);
+      expect(dave.lastSync().players).toEqual({ X: { name: 'Dave', connected: true } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

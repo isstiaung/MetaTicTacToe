@@ -25,8 +25,9 @@
     "paths": {
       "@mtt/engine": ["../packages/engine/src/index.ts"],
       "@mtt/theme": ["../packages/theme/src/index.ts"],
-      "@mtt/protocol": ["../packages/protocol/src/index.ts"]
+      "@mtt/protocol": ["../packages/protocol/src/index.ts"],
+      "@mtt/client": ["../packages/client/src/index.ts"]
     }
   },
-  "include": ["src", "../packages/engine/src", "../packages/theme/src", "../packages/protocol/src"]
+  "include": ["src", "../packages/engine/src", "../packages/theme/src", "../packages/protocol/src", "../packages/client/src"]
 }

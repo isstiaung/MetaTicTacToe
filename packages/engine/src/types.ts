@@ -51,4 +51,18 @@ export interface GameState {
   lastMove: Move | null;
 }
 
-export type Difficulty = 'easy' | 'hard';
+/**
+ * `easy` plays at random, `medium` looks two plies ahead (its move and your reply), `hard`
+ * searches as deep as its time allows.
+ */
+export type Difficulty = 'easy' | 'medium' | 'hard';
+
+/** Every difficulty, weakest first — the order to offer them in. */
+export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'medium', 'hard'];
+
+/** Display names for the difficulties. */
+export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
+  easy: 'Easy',
+  medium: 'Medium',
+  hard: 'Hard',
+};

@@ -28,7 +28,7 @@ You play on a 3×3 grid of nine small tic-tac-toe boards.
 ## Features
 
 - 🎮 **Local 2-player** (pass-and-play) on web and mobile
-- 🤖 **Vs-computer** with Easy and Hard difficulty (iterative-deepening minimax + alpha-beta)
+- 🤖 **Vs-computer** with Easy, Medium and Hard difficulty (iterative-deepening alpha-beta search)
 - 🌐 **Online PvP** — play a friend over the internet via a shareable link or room code (authoritative server, reconnect, rematch with sides swapped, claim the win if your opponent leaves)
 - 🧠 **One shared rules engine** — web, mobile, and the server can never disagree on the rules
 - 🎨 **Modern-minimal design** from a shared token system; the active board glows, finished boards fade
@@ -42,6 +42,7 @@ MetaTicTacToe/
 │  ├─ engine/   # @mtt/engine   — pure-TS rules + AI (no UI), with vitest tests
 │  ├─ theme/    # @mtt/theme    — shared modern-minimal design tokens
 │  ├─ protocol/ # @mtt/protocol — online wire types (shared by server + clients)
+│  ├─ client/   # @mtt/client   — online client state machine + socket driver (shared by both apps)
 │  └─ party/    # @mtt/party    — Cloudflare Workers server (partyserver, reuses the engine)
 ├─ web/         # Vite + React + TypeScript
 ├─ mobile/      # Expo (React Native) + TypeScript, Android target
@@ -52,13 +53,13 @@ MetaTicTacToe/
 
 ## Getting started
 
-**Prerequisites:** Node.js 20+ and npm. For the mobile app, the [Expo](https://docs.expo.dev/) tooling (`npx expo`), plus an Android emulator or the Expo Go app to run on a device.
+**Prerequisites:** Node.js 22+ and npm (20 is enough for everything except the local game server and the web end-to-end tests). For the mobile app, the [Expo](https://docs.expo.dev/) tooling (`npx expo`), plus an Android emulator or the Expo Go app to run on a device.
 
 ```bash
 git clone git@github.com:isstiaung/MetaTicTacToe.git
 cd MetaTicTacToe
-npm install        # installs the shared packages (engine, theme, protocol, party)
-npm test           # run the engine, protocol and server test suites
+npm install        # installs the shared packages (engine, theme, protocol, client, party)
+npm test           # run the engine, protocol, client and server test suites
 ```
 
 ### Run the web app
@@ -83,7 +84,8 @@ npm run typecheck
 ### Engine tests & types
 
 ```bash
-npm test           # vitest (rules, routing + free-move, win/draw, AI, room codes, server)
+npm test           # vitest (rules, routing + free-move, win/draw, AI, room codes, online client, server)
+cd web && npm run e2e   # Playwright: the web app in a real browser against a local game server
 npm run typecheck  # typecheck all shared packages
 ```
 

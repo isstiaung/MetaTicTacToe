@@ -12,6 +12,7 @@ export default defineConfig({
       '@mtt/engine': path.resolve(__dirname, '../packages/engine/src/index.ts'),
       '@mtt/theme': path.resolve(__dirname, '../packages/theme/src/index.ts'),
       '@mtt/protocol': path.resolve(__dirname, '../packages/protocol/src/index.ts'),
+      '@mtt/client': path.resolve(__dirname, '../packages/client/src/index.ts'),
     },
   },
   server: {

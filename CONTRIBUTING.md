@@ -26,6 +26,7 @@ web, mobile, tests, and the Cloudflare Worker alike.
 packages/engine     @mtt/engine   — pure TS rules + AI + tests (no UI imports)
 packages/theme      @mtt/theme    — shared modern-minimal design tokens
 packages/protocol   @mtt/protocol — online wire types (reuses engine types)
+packages/client     @mtt/client   — online client: session state machine, socket driver, token store + tests
 packages/party      @mtt/party    — Cloudflare Workers game server + tests
 web/                Vite + React + TS web app
 mobile/             Expo React Native app (Android target)
@@ -35,12 +36,14 @@ See [`CLAUDE.md`](CLAUDE.md) for a deeper architecture tour (engine API, indexin
 
 ## Development setup
 
-Requires **Node.js 20+** (the Cloudflare Worker tooling, `wrangler`, needs 20+; the rest runs on 20 or 22).
+Requires **Node.js 22+** to run the game server locally and the web end-to-end tests (the Cloudflare
+Worker tooling, `wrangler`, needs 22+). The shared packages, their tests, and the web and mobile
+apps also run on Node 20.
 
 ```bash
-# 1. Shared packages (engine, theme, protocol, party) + tests/typecheck
+# 1. Shared packages (engine, theme, protocol, client, party) + tests/typecheck
 npm install
-npm test            # engine + protocol + party vitest suites
+npm test            # engine + protocol + client + party vitest suites
 npm run typecheck   # typecheck all shared packages
 
 # 2. Web app (standalone — its own node_modules)
@@ -73,10 +76,14 @@ See [`DEPLOY.md`](DEPLOY.md) for the production setup.
 ## Before you open a PR
 
 - [ ] `npm test` passes.
+- [ ] Web UI or online-flow changes: `cd web && npm run e2e` passes (Playwright; run
+      `npx playwright install chromium` once).
 - [ ] `npm run typecheck` passes.
 - [ ] If you touched the web app: `npm run build --prefix web` succeeds.
 - [ ] If you touched the mobile app: `npm run typecheck --prefix mobile` succeeds.
 - [ ] Rule/AI changes were made in `@mtt/engine` and covered by a vitest test.
+- [ ] Online client behaviour changes were made in `@mtt/client` (not in the app hooks) and
+      covered by a vitest test.
 - [ ] New source files carry the SPDX header: `// SPDX-License-Identifier: MIT`.
 
 CI runs these same checks on every PR (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).

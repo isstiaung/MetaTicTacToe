@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { palette, radius, space, typography } from '@mtt/theme';
-import { boardScore, type Difficulty } from '@mtt/engine';
+import { DIFFICULTY_LABEL, boardScore, type Difficulty } from '@mtt/engine';
 import { HelpButton } from '../components/HelpButton';
 import { MatchStats } from '../components/MatchStats';
 import { MetaBoard } from '../components/MetaBoard';
@@ -104,7 +104,7 @@ export function GameScreen({ mode, difficulty, onHome }: GameScreenProps) {
             <Score state={state} />
             <Text style={styles.modeLabel} allowFontScaling={false}>
               {mode === 'vs-computer'
-                ? `vs Computer · ${difficulty === 'easy' ? 'Easy' : 'Hard'}`
+                ? `vs Computer · ${DIFFICULTY_LABEL[difficulty]}`
                 : '2 Players'}
             </Text>
           </View>
