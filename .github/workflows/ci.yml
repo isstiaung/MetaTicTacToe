@@ -58,7 +58,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          # The game server runs under wrangler, which needs Node 22+.
+          node-version: 22
           cache: npm
           cache-dependency-path: |
             package-lock.json
