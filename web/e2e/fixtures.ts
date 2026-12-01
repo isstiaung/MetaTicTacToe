@@ -14,22 +14,43 @@ const TURNSTILE_STUB = `
   };
 `;
 
-async function prepare(page: Page, name?: string): Promise<void> {
+interface PlayerOptions {
+  /**
+   * Go through the real sign-in (challenge → `POST /auth` → token) instead of starting with a
+   * token in hand. The game server rate-limits `/auth` per IP — locally too — and every browser
+   * profile here shares one IP, so only the tests that are about signing in should spend a mint.
+   */
+  signIn?: boolean;
+}
+
+async function prepare(page: Page, name?: string, options: PlayerOptions = {}): Promise<void> {
   await page.route('https://challenges.cloudflare.com/**', (route) =>
     route.fulfill({ contentType: 'application/javascript', body: TURNSTILE_STUB }),
   );
-  await page.addInitScript((playerName) => {
-    // Skip the first-run rules explainer, and give the player a saved name if asked.
-    localStorage.setItem('mtt.seenRules', '1');
-    if (playerName && !localStorage.getItem('mtt.name')) localStorage.setItem('mtt.name', playerName);
-  }, name);
+  await page.addInitScript(
+    ({ playerName, token }) => {
+      // Skip the first-run rules explainer, and give the player a saved name if asked.
+      localStorage.setItem('mtt.seenRules', '1');
+      if (playerName && !localStorage.getItem('mtt.name')) localStorage.setItem('mtt.name', playerName);
+      // A session token as the local server issues it (its connect gate is off, so any value
+      // passes), valid for an hour.
+      if (token && !sessionStorage.getItem('mtt.session')) {
+        sessionStorage.setItem('mtt.session', JSON.stringify({ token: 'dev', expMs: Date.now() + 3_600_000 }));
+      }
+    },
+    { playerName: name, token: !options.signIn },
+  );
 }
 
 /** A separate browser profile (own storage, so own player id), ready to play as `name`. */
-export async function newPlayer(browser: Browser, name: string): Promise<Page> {
+export async function newPlayer(
+  browser: Browser,
+  name: string,
+  options: PlayerOptions = {},
+): Promise<Page> {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await prepare(page, name);
+  await prepare(page, name, options);
   return page;
 }
 

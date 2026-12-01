@@ -48,7 +48,14 @@ export type OnlineState =
   /** Socket not open yet (first attempt or a retry) and no seat held. `failures` counts closes. */
   | { phase: 'connecting'; code: string; failures: number }
   /** Socket open, `join` sent, waiting for the server to assign a seat. */
-  | { phase: 'joining'; code: string; room: RoomSnapshot | null; notice: string | null }
+  | {
+      phase: 'joining';
+      code: string;
+      /** Carried over from `connecting`: only a seat, not a mere open socket, clears it. */
+      failures: number;
+      room: RoomSnapshot | null;
+      notice: string | null;
+    }
   /** Seated. `link` is `down` while the socket is reconnecting; the seat is kept. */
   | {
       phase: 'joined';
@@ -72,6 +79,8 @@ export type OnlineEvent =
   | { type: 'leave' }
   | { type: 'socket_open' }
   | { type: 'socket_close' }
+  /** The socket could not even be created (e.g. the player's identity failed to load). */
+  | { type: 'connect_failed' }
   | { type: 'server'; msg: ServerMessage }
   | { type: 'intent'; msg: Intent };
 
@@ -150,7 +159,9 @@ function onServer(state: OnlineState, msg: ServerMessage): TransitionResult {
         // The server lost our seat binding (e.g. a reconnect race) — announce ourselves again.
         return { state, effects: [{ type: 'send_join' }] };
       }
-      if (msg.code === 'room_full' && state.phase === 'joining') {
+      // Refused a seat — on first joining, or on a reconnect to a room that was freed and has
+      // since been taken by two other players. Either way this is no longer our game.
+      if (msg.code === 'room_full') {
         return {
           state: { phase: 'rejected', code: state.code, reason: 'room_full', message: msg.message },
           effects: [{ type: 'close_socket', leave: false }],
@@ -184,7 +195,13 @@ export function transition(state: OnlineState, event: OnlineEvent): TransitionRe
     case 'socket_open': {
       if (state.phase === 'connecting') {
         return {
-          state: { phase: 'joining', code: state.code, room: null, notice: null },
+          state: {
+            phase: 'joining',
+            code: state.code,
+            failures: state.failures,
+            room: null,
+            notice: null,
+          },
           effects: [{ type: 'send_join' }],
         };
       }
@@ -198,10 +215,18 @@ export function transition(state: OnlineState, event: OnlineEvent): TransitionRe
     case 'socket_close': {
       if (state.phase === 'connecting') return stay({ ...state, failures: state.failures + 1 });
       if (state.phase === 'joining') {
-        return stay({ phase: 'connecting', code: state.code, failures: 1 });
+        // Opened but dropped before we got a seat: that is still a failed attempt.
+        return stay({ phase: 'connecting', code: state.code, failures: state.failures + 1 });
       }
       if (state.phase === 'joined') return stay({ ...state, link: 'down' });
       return stay(state);
+    }
+
+    case 'connect_failed': {
+      // Nothing will retry this by itself (there is no socket to reconnect), so report trouble
+      // straight away rather than leave the player on "Connecting…".
+      if (state.phase !== 'connecting') return stay(state);
+      return stay({ ...state, failures: Math.max(state.failures + 1, CONNECTION_TROUBLE_AFTER) });
     }
 
     case 'server':
@@ -273,7 +298,7 @@ export function toView(state: OnlineState): OnlineView {
           ? state.notice
           : null,
     rejected: state.phase === 'rejected',
-    failures: state.phase === 'connecting' ? state.failures : 0,
+    failures: state.phase === 'connecting' || state.phase === 'joining' ? state.failures : 0,
   };
 }
 

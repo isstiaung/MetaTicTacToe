@@ -128,8 +128,9 @@ export function createOnlineClient(deps: OnlineClientDeps): OnlineClient {
         };
       })
       .catch(() => {
-        // Identity could not be loaded: count it as a failed attempt so the UI can say so.
-        if (mine === session) dispatch({ type: 'socket_close' });
+        // Identity could not be loaded, or the socket could not be created. Nothing will retry
+        // on its own, so tell the machine: the UI then reports trouble instead of spinning.
+        if (mine === session) dispatch({ type: 'connect_failed' });
       });
   }
 

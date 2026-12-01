@@ -92,13 +92,32 @@ describe('connecting and joining', () => {
     expect(hasConnectionTrouble(toView(state))).toBe(false);
     const third = run([CLOSE], state).state;
     expect(hasConnectionTrouble(toView(third))).toBe(true);
-    // Getting through resets the count.
-    expect(toView(run([OPEN], third).state).failures).toBe(0);
+    // An open socket alone does not clear it — a server that accepts and then drops us is still
+    // trouble — but a seat does.
+    const reopened = run([OPEN], third).state;
+    expect(toView(reopened).failures).toBe(3);
+    expect(toView(run([CLOSE], reopened).state).failures).toBe(4);
+    expect(toView(run([server(assigned('X'))], reopened).state).failures).toBe(0);
   });
 
   it('a drop while joining goes back to connecting', () => {
     const { state } = run([CONNECT, OPEN, CLOSE]);
     expect(state).toEqual({ phase: 'connecting', code: 'ABCD', failures: 1 });
+  });
+
+  it('reports trouble when the connection keeps opening and then dropping', () => {
+    const { state } = run([CONNECT, OPEN, CLOSE, OPEN, CLOSE, OPEN, CLOSE]);
+    expect(hasConnectionTrouble(toView(state))).toBe(true);
+  });
+
+  it('reports trouble at once when a socket could not even be created', () => {
+    const { state, effects } = run([CONNECT, { type: 'connect_failed' }]);
+    expect(toView(state)).toMatchObject({ phase: 'connecting', failures: 3 });
+    expect(hasConnectionTrouble(toView(state))).toBe(true);
+    expect(effects).toEqual([{ type: 'open_socket', code: 'ABCD' }]);
+    // It means nothing outside `connecting`.
+    const s = seated();
+    expect(transition(s, { type: 'connect_failed' })).toEqual({ state: s, effects: [] });
   });
 
   it('ignores server frames when no socket is open', () => {
@@ -132,6 +151,13 @@ describe('rejection', () => {
     const rejected = run([CONNECT, OPEN, server(full)]).state;
     expect(run([OPEN, CLOSE, server(playing())], rejected).state).toBe(rejected);
     expect(run([{ type: 'leave' }], rejected)).toEqual({ state: initialOnlineState, effects: [] });
+  });
+
+  it('room_full on a reconnect (our room was freed and taken by others) is a rejection too', () => {
+    const { state, effects } = run([CLOSE, OPEN, server(full)], seated('O'));
+    expect(state).toMatchObject({ phase: 'rejected', reason: 'room_full' });
+    expect(effects).toEqual([{ type: 'send_join' }, { type: 'close_socket', leave: false }]);
+    expect(toView(state)).toMatchObject({ you: null, connected: false, status: 'waiting' });
   });
 
   it('can connect again after a rejection', () => {
@@ -258,6 +284,7 @@ describe('invariants over random event sequences', () => {
       { type: 'leave' },
       OPEN,
       CLOSE,
+      { type: 'connect_failed' },
       server(assigned('X')),
       server(assigned('O')),
       server(playing()),

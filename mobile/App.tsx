@@ -122,10 +122,11 @@ export default function App() {
     const at = Math.max(expiresAt, refreshNotBefore);
     const id = setTimeout(
       () => {
+        // If the gate is already up (say, for a deep link to another room), leave it and its
+        // in-flight exchange alone: that sign-in mints the token this refresh wanted anyway.
+        if (gateRef.current.phase !== 'hidden') return;
         gateRun.current += 1;
-        setGate((g) =>
-          g.phase === 'hidden' ? { phase: 'challenging', code: null, attempt: gateRun.current } : g,
-        );
+        setGate({ phase: 'challenging', code: null, attempt: gateRun.current });
       },
       Math.max(0, at - Date.now()),
     );

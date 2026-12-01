@@ -5,7 +5,7 @@ import { createGame } from '@mtt/engine';
 import type { ClientMessage, ServerMessage } from '@mtt/protocol';
 import { createOnlineClient } from './client';
 import type { Identity, SocketLike } from './client';
-import { toView } from './session';
+import { hasConnectionTrouble, toView } from './session';
 
 type Listener = (event: { data?: unknown }) => void;
 
@@ -245,11 +245,24 @@ describe('createOnlineClient', () => {
     expect(t.client.getState()).toBe(before);
   });
 
-  it('counts an identity failure as a failed attempt instead of hanging silently', async () => {
+  it('reports trouble, instead of hanging silently, when identity cannot be loaded', async () => {
     const t = setup(() => Promise.reject(new Error('storage exploded')));
     t.client.connect('ABCD');
     await flush();
     expect(t.sockets).toHaveLength(0);
-    expect(t.view()).toMatchObject({ phase: 'connecting', failures: 1 });
+    expect(t.view().phase).toBe('connecting');
+    expect(hasConnectionTrouble(t.view())).toBe(true);
+  });
+
+  it('reports trouble when the socket cannot be created', async () => {
+    const client = createOnlineClient({
+      identity: () => ME,
+      openSocket() {
+        throw new Error('no WebSocket here');
+      },
+    });
+    client.connect('ABCD');
+    await flush();
+    expect(hasConnectionTrouble(toView(client.getState()))).toBe(true);
   });
 });

@@ -24,18 +24,31 @@ const NAME_KEY = 'mtt.name';
 /** The id for this page load when storage is unavailable — one id, so reconnects keep the seat. */
 let ephemeralId: string | null = null;
 
-/** Read (and lazily create) the stable player id persisted in localStorage. */
+/**
+ * A fresh random id. `crypto.randomUUID` only exists in secure contexts (https or localhost), so
+ * a page served over plain http on a LAN address needs the fallback. Never throws.
+ */
+function newPlayerId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    const part = () => Math.random().toString(36).slice(2, 10);
+    return `p_${part()}${part()}${part()}`;
+  }
+}
+
+/** Read (and lazily create) the stable player id persisted in localStorage. Never throws. */
 export function getPlayerId(): string {
   try {
     let id = localStorage.getItem(PLAYER_ID_KEY);
     if (!id) {
-      id = crypto.randomUUID();
+      id = newPlayerId();
       localStorage.setItem(PLAYER_ID_KEY, id);
     }
     return id;
   } catch {
     // Private mode / storage disabled: fall back to an id that lasts until the page is closed.
-    ephemeralId ??= crypto.randomUUID();
+    ephemeralId ??= newPlayerId();
     return ephemeralId;
   }
 }

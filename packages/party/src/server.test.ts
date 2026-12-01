@@ -42,6 +42,10 @@ class FakeConnection {
   setState(state: { playerId?: string }) {
     this.state = state;
   }
+  closed: { code?: number; reason?: string } | null = null;
+  close(code?: number, reason?: string) {
+    this.closed = { code, reason };
+  }
   lastSync() {
     const sync = [...this.sent].reverse().find((m) => m.type === 'sync');
     if (sync?.type !== 'sync') throw new Error('no sync received');
@@ -333,6 +337,10 @@ describe('alarm (move clock + idle cleanup)', () => {
       await h.fireAlarm();
       expect(await h.alarm()).toBeNull();
       expect(await h.stored()).toBeUndefined();
+      // Alice's tab was still open: her socket is closed (so her client rejoins) and unbound
+      // (so that close does not touch the room that replaces this one).
+      expect(alice.closed).toEqual({ code: 1001, reason: 'room expired' });
+      expect(alice.state).toEqual({});
 
       // The same code now belongs to whoever joins next.
       const dave = await h.open();

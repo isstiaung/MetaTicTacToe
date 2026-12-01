@@ -13,8 +13,9 @@ async function host(ann: Page): Promise<string> {
 }
 
 test('two players play online; a refresh keeps the seat; a third player is turned away', async ({ browser }) => {
-  const ann = await newPlayer(browser, 'Ann');
-  const bo = await newPlayer(browser, 'Bo');
+  // These two sign in for real: Ann through the online menu, Bo by arriving on a shared link.
+  const ann = await newPlayer(browser, 'Ann', { signIn: true });
+  const bo = await newPlayer(browser, 'Bo', { signIn: true });
   const code = await host(ann);
 
   // Bo opens the shared link and the game starts for both.

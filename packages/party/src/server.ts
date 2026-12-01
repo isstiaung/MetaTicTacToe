@@ -140,6 +140,13 @@ export class GameServer extends Server<Env> {
       // Idle too long — free the room. `deleteAll` also removes the alarm.
       await this.ctx.storage.deleteAll();
       this.room = undefined;
+      // A tab left open all this time still holds a socket bound to a seat that no longer
+      // exists, and would never hear from the room again. Close it: the client reconnects and
+      // joins whatever room the code now names, like anyone else arriving.
+      for (const c of this.getConnections<ConnState>()) {
+        c.setState({});
+        c.close(1001, 'room expired');
+      }
       return;
     }
 
