@@ -12,12 +12,13 @@
  *
  * Abuse prevention (see `auth.ts`): the `fetch` handler exposes a `/auth` endpoint that trades a
  * Cloudflare Turnstile solve for a short-lived session token, and `onBeforeConnect` rejects any
- * socket that doesn't carry a valid one — before a Durable Object is created. Both the `/auth`
- * mint and the connection are rate-limited per IP. The gate is active only when its secrets are
+ * socket that doesn't carry a valid one, or that names something other than a room code — before a
+ * Durable Object is created. Both the `/auth` mint and the connection are rate-limited per IP. The gate is active only when its secrets are
  * configured, so local `wrangler dev` stays open and zero-config.
  */
 import { Server, routePartykitRequest } from 'partyserver';
 import type { Connection } from 'partyserver';
+import { isValidRoomCode } from '@mtt/protocol';
 import type { ServerMessage } from '@mtt/protocol';
 import {
   applyTimeout,
@@ -57,7 +58,16 @@ const SESSION_TTL_SECONDS = 12 * 60 * 60;
 /** Per-connection state (survives WebSocket hibernation). */
 interface ConnState {
   playerId?: string;
+  /**
+   * Identifies this socket, set when it joins. A connection's `id` cannot do that: it is
+   * partysocket's `_pk`, which a client keeps across reconnects, so the socket that replaces a
+   * dead one arrives with the same `id`.
+   */
+  socket?: string;
 }
+
+/** What tells two sockets apart. Sockets bound before `socket` existed fall back to their id. */
+const socketKey = (c: Connection<ConnState>): string => c.state?.socket ?? c.id;
 
 export class GameServer extends Server<Env> {
   // Hibernate idle rooms so two players thinking between moves cost ~nothing.
@@ -87,10 +97,46 @@ export class GameServer extends Server<Env> {
    * server has yet to notice the old one died — its late close must not mark them offline.
    */
   private hasOtherConnection(playerId: string, except: Connection<ConnState>): boolean {
+    const self = socketKey(except);
     for (const c of this.getConnections<ConnState>()) {
-      if (c.id !== except.id && c.state?.playerId === playerId) return true;
+      if (socketKey(c) !== self && c.state?.playerId === playerId) return true;
     }
     return false;
+  }
+
+  /**
+   * Bind `conn` to `playerId` once its join is accepted, and retire the socket it replaces.
+   *
+   * A reconnecting client reuses its connection id, and has only one live socket at a time. So
+   * an older socket with this id, bound to this player, is the one the client gave up on — the
+   * server just hasn't seen it close yet. Unbind and close it now: when its close does arrive
+   * it is nobody's, and can neither mark the player offline nor hold their seat after a leave.
+   */
+  private bind(conn: Connection<ConnState>, playerId: string): void {
+    const socket = conn.state?.socket ?? crypto.randomUUID();
+    conn.setState({ playerId, socket });
+    for (const c of this.getConnections<ConnState>()) {
+      if (c.id === conn.id && c.state?.playerId === playerId && c.state.socket !== socket) {
+        c.setState({});
+        c.close(1000, 'replaced by a newer connection');
+      }
+    }
+  }
+
+  /**
+   * Free the room: wipe its storage (which clears the alarm too) so the code is reusable, and
+   * close every socket still attached to it.
+   */
+  private async freeRoom(): Promise<void> {
+    await this.ctx.storage.deleteAll();
+    this.room = undefined;
+    // A tab left open all this time still holds a socket bound to a seat that no longer
+    // exists, and would never hear from the room again. Close it: the client reconnects and
+    // joins whatever room the code now names, like anyone else arriving.
+    for (const c of this.getConnections<ConnState>()) {
+      c.setState({});
+      c.close(1001, 'room expired');
+    }
   }
 
   /** True while at least one seat is connected — the move clock only runs then. */
@@ -124,8 +170,8 @@ export class GameServer extends Server<Env> {
   /**
    * Fired by the runtime for whichever shared deadline came due:
    *
-   * 1. **Cleanup** — the room has been idle for {@link ROOM_TTL_MS}: wipe its
-   *    storage (which clears the alarm too) so the code is reusable, and stop.
+   * 1. **Cleanup** — the room has been idle for {@link ROOM_TTL_MS}, or was never
+   *    joined at all: free it (see `freeRoom`) and stop.
    * 2. **Move clock** — the current player ran out of time: auto-play an `easy`
    *    move, broadcast it, and re-arm for the next turn.
    *
@@ -133,20 +179,20 @@ export class GameServer extends Server<Env> {
    * deadline is actually due we just re-arm via `syncAlarm`.
    */
   async onAlarm(): Promise<void> {
+    // Woken with nothing in memory and nothing stored: this code was only ever connected to,
+    // never joined (a room is stored on its first message). `getRoom` would make a brand-new
+    // room that looks active, and the cleanup alarm would re-arm every six hours for good.
+    if (!this.room && (await this.ctx.storage.get('room')) === undefined) {
+      await this.freeRoom();
+      return;
+    }
+
     const room = await this.getRoom();
     const now = Date.now();
 
     if (now + 1_000 >= room.lastActivityAt + ROOM_TTL_MS) {
-      // Idle too long — free the room. `deleteAll` also removes the alarm.
-      await this.ctx.storage.deleteAll();
-      this.room = undefined;
-      // A tab left open all this time still holds a socket bound to a seat that no longer
-      // exists, and would never hear from the room again. Close it: the client reconnects and
-      // joins whatever room the code now names, like anyone else arriving.
-      for (const c of this.getConnections<ConnState>()) {
-        c.setState({});
-        c.close(1001, 'room expired');
-      }
+      // Idle too long.
+      await this.freeRoom();
       return;
     }
 
@@ -206,7 +252,7 @@ export class GameServer extends Server<Env> {
 
     // Bind the connection to its player id once a join is accepted (an `assigned` reply).
     if (msg.type === 'join' && result.reply.some((m) => m.type === 'assigned')) {
-      sender.setState({ playerId: msg.playerId });
+      this.bind(sender, msg.playerId);
     }
 
     for (const m of result.reply) sender.send(JSON.stringify(m));
@@ -301,8 +347,14 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
   return json({ token }, 200, cors);
 }
 
-/** Reject the socket upgrade (pre-Durable-Object) unless it's under the rate cap and authorized. */
-async function gateConnection(request: Request, env: Env): Promise<Response | void> {
+/**
+ * Reject the socket upgrade (pre-Durable-Object) unless it names a real room code, is under the
+ * rate cap, and is authorized. Every room name is its own Durable Object, so only the codes the
+ * clients can produce are let through — not any string a caller cares to invent.
+ */
+async function gateConnection(request: Request, env: Env, room: string): Promise<Response | void> {
+  if (!isValidRoomCode(room)) return new Response('unknown room', { status: 404 });
+
   const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
   const limited = await env.CONNECT_LIMITER?.limit({ key: ip });
   if (limited && !limited.success) return new Response('rate limited', { status: 429 });
@@ -318,7 +370,7 @@ export default {
     if (url.pathname === '/auth') return handleAuth(request, env);
     return (
       (await routePartykitRequest(request, env, {
-        onBeforeConnect: (req) => gateConnection(req, env),
+        onBeforeConnect: (req, lobby) => gateConnection(req, env, lobby.name),
       })) || new Response('Not Found', { status: 404 })
     );
   },

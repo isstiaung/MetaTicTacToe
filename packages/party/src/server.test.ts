@@ -12,8 +12,8 @@ vi.mock('partyserver', () => {
   class Server {
     static options = {};
     name = 'ABCD';
-    /** Open connections by id — the test harness adds and removes them. */
-    connections = new Map<string, unknown>();
+    /** Open connections — the test harness adds and removes them. Two may share an id. */
+    connections = new Set<unknown>();
     constructor(
       public ctx: unknown,
       public env: unknown,
@@ -25,7 +25,19 @@ vi.mock('partyserver', () => {
       for (const c of this.connections.values()) (c as { send: (m: string) => void }).send(msg);
     }
   }
-  return { Server, routePartykitRequest: vi.fn(async () => null) };
+  // As the real router does for a socket upgrade: ask the gate, passing the room named in the URL.
+  const routePartykitRequest = vi.fn(
+    async (
+      req: Request,
+      _env: unknown,
+      options?: { onBeforeConnect?: (req: Request, lobby: { name: string }) => unknown },
+    ) => {
+      const name = decodeURIComponent(new URL(req.url).pathname.split('/')[3] ?? '');
+      const refused = await options?.onBeforeConnect?.(req, { name });
+      return refused instanceof Response ? refused : null;
+    },
+  );
+  return { Server, routePartykitRequest };
 });
 
 const { GameServer, default: worker } = await import('./server');
@@ -76,23 +88,38 @@ function fakeStorage() {
 
 function harness() {
   const storage = fakeStorage();
-  const server = new GameServer({ storage } as never, {} as never);
-  const live = (server as unknown as { connections: Map<string, FakeConnection> }).connections;
+  const start = () => new GameServer({ storage } as never, {} as never);
+  const connectionsOf = (s: InstanceType<typeof GameServer>) =>
+    (s as unknown as { connections: Set<FakeConnection> }).connections;
+  let server = start();
   let nextId = 0;
   return {
-    async open() {
-      const conn = new FakeConnection(`c${(nextId += 1)}`);
-      live.set(conn.id, conn);
+    /**
+     * Open a socket. `id` defaults to a fresh one; pass an earlier socket's id for a client
+     * reconnecting — partysocket keeps its connection id (`_pk`) across reconnects.
+     */
+    async open(id = `c${(nextId += 1)}`) {
+      const conn = new FakeConnection(id);
+      connectionsOf(server).add(conn);
       await server.onConnect(conn as unknown as Conn);
       return conn;
     },
     /** Close as the runtime does: the handler runs, then the socket is gone. */
     async close(conn: FakeConnection) {
       await server.onClose(conn as unknown as Conn);
-      live.delete(conn.id);
+      connectionsOf(server).delete(conn);
     },
     send(conn: FakeConnection, msg: unknown) {
       return server.onMessage(conn as unknown as Conn, typeof msg === 'string' ? msg : JSON.stringify(msg));
+    },
+    /**
+     * Evict the Durable Object, as the runtime does to an idle one: memory is lost, while
+     * storage, the alarm and the (hibernated) sockets survive.
+     */
+    evict() {
+      const sockets = connectionsOf(server);
+      server = start();
+      for (const c of sockets) connectionsOf(server).add(c);
     },
     /** When the Durable Object alarm is set to fire, or null. */
     alarm: () => storage.getAlarm(),
@@ -141,6 +168,61 @@ describe('connection-aware presence', () => {
 
     expect(alice.lastSync().players.O?.connected).toBe(true);
     expect(alice.lastSync().claimableAt).toBeNull();
+  });
+
+  it('keeps a reconnected player online when the client reuses its connection id', async () => {
+    const h = harness();
+    const alice = await h.open();
+    const bob = await h.open();
+    await h.send(alice, join('p1', 'Alice'));
+    await h.send(bob, join('p2', 'Bob'));
+
+    // Bob's phone switches networks. The same partysocket reconnects, so the new socket carries
+    // the old one's id; the server has not yet seen the old one die.
+    const bobAgain = await h.open(bob.id);
+    await h.send(bobAgain, join('p2', 'Bob'));
+    // The socket it replaces is retired on the spot.
+    expect(bob.state).toEqual({});
+    expect(bob.closed?.code).toBe(1000);
+    expect(bobAgain.closed).toBeNull();
+
+    await h.close(bob); // ...and its close, arriving late, changes nothing.
+    expect(alice.lastSync().players.O?.connected).toBe(true);
+    expect(alice.lastSync().claimableAt).toBeNull();
+
+    // Bob's live socket still plays, and still counts as his last connection.
+    await h.send(alice, { type: 'move', board: 4, cell: 4 });
+    await h.send(bobAgain, { type: 'move', board: 4, cell: 0 });
+    expect(alice.lastSync().game.lastMove).toEqual({ board: 4, cell: 0 });
+    await h.close(bobAgain);
+    expect(alice.lastSync().players.O?.connected).toBe(false);
+  });
+
+  it('lets a reconnected player leave while their dead socket still lingers', async () => {
+    const h = harness();
+    const alice = await h.open();
+    const bob = await h.open();
+    await h.send(alice, join('p1', 'Alice'));
+    await h.send(bob, join('p2', 'Bob'));
+
+    const bobAgain = await h.open(bob.id);
+    await h.send(bobAgain, join('p2', 'Bob'));
+    await h.send(bobAgain, { type: 'leave' }); // the old socket must not count as "another tab"
+
+    expect(alice.lastSync().players.O?.connected).toBe(false);
+  });
+
+  it('does not retire another player\'s socket that happens to share an id', async () => {
+    const h = harness();
+    const alice = await h.open('same');
+    const bob = await h.open('same');
+    await h.send(alice, join('p1', 'Alice'));
+    await h.send(bob, join('p2', 'Bob'));
+
+    expect(alice.closed).toBeNull();
+    expect(alice.state?.playerId).toBe('p1');
+    await h.close(bob);
+    expect(alice.lastSync().players).toMatchObject({ X: { connected: true }, O: { connected: false } });
   });
 
   it('marks a player offline when their last connection closes', async () => {
@@ -351,6 +433,67 @@ describe('alarm (move clock + idle cleanup)', () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe('rooms that were never joined', () => {
+  const HOUR = 60 * 60_000;
+
+  it('frees a room that was only ever connected to, instead of re-arming its alarm for good', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const h = harness();
+      const lurker = await h.open(); // connects, never joins: nothing is stored
+      expect(await h.stored()).toBeUndefined();
+      expect(await h.alarm()).toBe(1_000_000 + 6 * HOUR);
+
+      h.evict();
+      vi.setSystemTime(1_000_000 + 6 * HOUR);
+      await h.fireAlarm();
+
+      expect(await h.alarm()).toBeNull();
+      expect(await h.stored()).toBeUndefined();
+      expect(lurker.closed).toEqual({ code: 1001, reason: 'room expired' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still frees one on time when the Durable Object was never evicted', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const h = harness();
+      await h.open();
+      vi.setSystemTime(1_000_000 + 6 * HOUR);
+      await h.fireAlarm();
+      expect(await h.alarm()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('the connect gate', () => {
+  const connect = (room: string) =>
+    worker.fetch(
+      new Request(`http://localhost/parties/main/${encodeURIComponent(room)}`, {
+        headers: { Upgrade: 'websocket' },
+      }),
+      {} as never,
+    );
+
+  it('lets a room code through', async () => {
+    const res = await connect('K7P2');
+    expect(await res.text()).toBe('Not Found'); // the stand-in router routes nowhere
+  });
+
+  it.each(['', 'K7P', 'K7P2X', 'k7p2', 'K0P2', 'not a room', '../etc'])(
+    'refuses %j, which is not a room code, before any room is created',
+    async (room) => {
+      const res = await connect(room);
+      expect(res.status).toBe(404);
+      expect(await res.text()).toBe('unknown room');
+    },
+  );
 });
 
 describe('rematch', () => {
