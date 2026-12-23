@@ -16,6 +16,7 @@
     "packages/*"
   ],
   "scripts": {
+    "deploy": "bash scripts/deploy.sh",
     "test": "npm run test -w @mtt/engine && npm run test -w @mtt/protocol && npm run test -w @mtt/client && npm run test -w @mtt/party",
     "test:engine": "npm run test -w @mtt/engine",
     "test:party": "npm run test -w @mtt/party",

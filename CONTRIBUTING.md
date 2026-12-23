@@ -90,7 +90,8 @@ CI runs these same checks on every PR (see [`.github/workflows/ci.yml`](.github/
 
 ## Commit & branch conventions
 
-- **Target `main`** with your PR. (`deploy-app` is the auto-deploy branch — don't target it.)
+- **Target `main`** with your PR. Merging deploys nothing; releases are a separate, manual step
+  (see [`DEPLOY.md`](DEPLOY.md)).
 - Use **[Conventional Commits](https://www.conventionalcommits.org/)**, matching the existing history:
   - `feat(web): live per-player match stats panel`
   - `fix(online): mint Turnstile session token on the share-link join path`

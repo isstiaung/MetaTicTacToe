@@ -127,8 +127,9 @@ Durable Objects** (via `partyserver`; one Durable Object = one match room, keyed
   emulator** uses `10.0.2.2:1999`, a **physical device** uses the dev machine's LAN IP. Production is
   **two Cloudflare Workers** — `metatictactoe` (game server, `party.mttt.isstiaung.me`,
   `packages/party/wrangler.jsonc`) and `metatictactoe-web` (the Vite app, `mttt.isstiaung.me`,
-  `web/wrangler.jsonc`) — both auto-deployed by **Cloudflare Workers Builds** on merge to the
-  `deploy-app` branch (no manual deploys, no GitHub Actions). See `DEPLOY.md`.
+  `web/wrangler.jsonc`) — both deployed **from a local checkout of `main`** with
+  `npm run deploy` (`scripts/deploy.sh`: tests and typecheck first, then `wrangler deploy`).
+  Nothing deploys from a branch — no git-connected builds, no deploy workflow. See `DEPLOY.md`.
 - **Abuse gate (anonymous, no accounts):** because the Worker is publicly addressable, the
   `fetch` handler gates the socket in `onBeforeConnect` — it refuses (404) any room name that is
   not a room code, rejects (401) any connection without a valid short-lived HMAC **session
@@ -157,7 +158,8 @@ Scoped out for now: random matchmaking, accounts, spectators, chat, match histor
 | Tests (engine + protocol + client + party) | `npm test` |
 | Web end-to-end (real browser + local game server) | `cd web && npm run e2e` (first time: `npx playwright install chromium`) |
 | Typecheck all packages | `npm run typecheck` |
-| Online server — dev / deploy | `npm run dev -w @mtt/party` (→ `127.0.0.1:1999`) · `npm run deploy -w @mtt/party` |
+| Online server — dev | `npm run dev -w @mtt/party` (→ `127.0.0.1:1999`) |
+| Deploy to production (from `main`; see `DEPLOY.md`) | `npm run deploy` · one worker: `npm run deploy -- server` / `-- web` |
 | Web — dev / build | `cd web && npm run dev` · `npm run build` |
 | Mobile — dev / Android | `cd mobile && npx expo start` · `npx expo start --android` |
 | Mobile — typecheck / bundle check | `cd mobile && npm run typecheck` · `npx expo export --platform android` |

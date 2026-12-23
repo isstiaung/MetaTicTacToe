@@ -19,7 +19,7 @@
 - [ ] If mobile changed: `npm run typecheck --prefix mobile` succeeds
 - [ ] Rule/AI changes were made in `@mtt/engine` and covered by a vitest test
 - [ ] New source files include the SPDX header (`// SPDX-License-Identifier: MIT`)
-- [ ] PR targets `main` (not `deploy-app`)
+- [ ] PR targets `main`
 
 ## Screenshots / recording (for UI changes)
 

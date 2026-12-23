@@ -1,8 +1,9 @@
 # Deploying MetaTicTacToe
 
-**Two Cloudflare Workers, both auto-deployed when you merge to `deploy-app`** — via Cloudflare's
-native **Workers Builds** (git-triggered CI/CD). No GitHub Actions, no manual `wrangler deploy`.
-Everything fits free hobby tiers (the only optional cost is the Play Store's one-time $25, mobile only).
+**Two Cloudflare Workers, deployed from a local checkout with one command.** Nothing deploys from
+a branch: there is no git-connected build (Cloudflare Workers Builds) and no deploy workflow, so a
+merge to `main` ships nothing by itself. Everything fits free hobby tiers (the only optional cost
+is the Play Store's one-time $25, mobile only).
 
 | Worker | What it is | Host | Config |
 | --- | --- | --- | --- |
@@ -12,93 +13,51 @@ Everything fits free hobby tiers (the only optional cost is the Play Store's one
 Players visit **`mttt.isstiaung.me`** (web worker); the app connects to **`party.mttt.isstiaung.me`**
 (game server) for online play. Both also stay reachable on their `*.workers.dev` hosts.
 
-## Auto-deploy: merge `main` → `deploy-app`
+## Deploy: `npm run deploy`
 
-Each worker has its **own** Workers Builds connection to this repo, both watching the **`deploy-app`**
-branch. Push (or merge) to `deploy-app` and both workers rebuild and deploy. That's the whole release
-flow once the one-time setup below is done.
+Once per machine: `npm ci && npm ci --prefix web`, then `npx wrangler login` (wrangler needs
+Node 22+). Then, on `main`:
 
-### One-time setup — per worker (Cloudflare dashboard)
+```bash
+npm run deploy                 # both workers
+npm run deploy -- server       # the game server only
+npm run deploy -- web          # the web app only
+npm run deploy -- --dry-run    # build and bundle, upload nothing (combine with either)
+```
 
-Dashboard → **Workers & Pages** → *(the worker)* → **Settings → Build** → connect the GitHub repo
-`isstiaung/MetaTicTacToe`, then set the fields below.
+[`scripts/deploy.sh`](scripts/deploy.sh) does the same four things every time:
 
-> **The web worker doesn't exist yet.** `metatictactoe-web` is currently a *Pages* project (Direct
-> Upload — Cloudflare can't attach a git connection to those, which is the "No Git connection" you
-> see). Delete that Pages project first (it frees the name **and** the `mttt.isstiaung.me` domain),
-> then create the web **Worker** via **Create → Workers → Import a repository** — that flow connects
-> git + builds in one step. The game-server worker `metatictactoe` already exists, so just connect git
-> in its **Settings → Build**.
+1. **Refuses unless the checkout is `main`, clean, and equal to `origin/main`.** What is live is
+   always a commit that went through a pull request and its checks — never local work.
+2. **Runs `npm test` and `npm run typecheck`.** A failing test or type error ships nothing.
+3. **Game server:** `npx wrangler deploy --config packages/party/wrangler.jsonc`. Its runtime
+   **secrets** are set separately (see *Abuse gate* below) and persist across deploys.
+4. **Web app:** `npm run build --prefix web`, then `npx wrangler deploy --config web/wrangler.jsonc`.
 
-**1. Game server — `metatictactoe`**
-
-| Field | Value |
-| --- | --- |
-| Git branch | `deploy-app` |
-| Root directory | `/` |
-| Build command | `npm ci && npm test && npm run typecheck` |
-| Deploy command | `npx wrangler deploy --config packages/party/wrangler.jsonc` |
-
-No build variables. Its runtime **secrets** are set separately (see *Abuse gate* below) and persist
-across deploys — Workers Builds never touches them.
-
-**2. Web app — `metatictactoe-web`**
-
-| Field | Value |
-| --- | --- |
-| Git branch | `deploy-app` |
-| Root directory | `/` |
-| Build command | `npm ci && npm test && npm run typecheck && npm ci --prefix web && npm run build --prefix web` |
-| Deploy command | `npx wrangler deploy --config web/wrangler.jsonc` |
-
-Build variables (**public** — Vite inlines them into the bundle at build time; *not* secrets):
+The web build reads two **public** values from `web/.env.production.local` (gitignored; Vite
+inlines them into the bundle at build time — they are *not* secrets). The script stops if either
+is missing, because the site would otherwise ship pointing at a local game server:
 
 | Variable | Value |
 | --- | --- |
 | `VITE_PARTYKIT_HOST` | `party.mttt.isstiaung.me` |
 | `VITE_TURNSTILE_SITE_KEY` | `0x4AAAAAADri3jNemOcHmzhE` (Turnstile **site** key) |
 
-> **Optional:** in each worker's Build settings, set **build watch paths** so the game server only
-> rebuilds on `packages/**` changes and the web worker only on `web/**`. By default both deploy on
-> every push to `deploy-app`, which is fine.
+See [`web/.env.example`](web/.env.example).
 
-**Test gate.** Both build commands run `npm test && npm run typecheck` (engine + server tests and all
-package typechecks) *before* building/deploying; the web worker additionally gates on the web build
-(`tsc -b && vite build`). A failing test or type error fails the build, so the deploy is skipped and
-the broken revision never reaches production. This keeps the gate inside Cloudflare (no GitHub
-Actions) — note it runs at **deploy time**, so it blocks the deploy, not the merge. (If you also want
-**pre-merge** checks on PRs, that would be a small tests-only GitHub Action.)
+### Keep Workers Builds disconnected
 
-### Custom domains (one-time)
+Neither worker should have a Git connection. A connected worker deploys on every push to its
+branch, and posts a check on each commit that links to the Cloudflare dashboard — a URL that
+includes the account ID. To check, or to disconnect: Cloudflare dashboard → **Workers & Pages** →
+*(the worker)* → **Settings** → **Builds** → **Disconnect**.
+
+### Custom domains
 
 `custom_domain: true` in each `wrangler.jsonc` makes `wrangler deploy` provision the domain on the
-`isstiaung.me` zone automatically — but a domain can attach to only **one** resource. `mttt.isstiaung.me`
-is currently on the **`metatictactoe-web` Pages project**, so free it first:
-
-1. Delete the `metatictactoe-web` **Pages** project (dashboard → its *Settings → Delete*, or
-   `npx wrangler pages project delete metatictactoe-web`). This frees the name and `mttt.isstiaung.me`.
-2. The first git-deploy of each worker then claims its domain: the new `metatictactoe-web` **Worker**
-   → `mttt.isstiaung.me`, and `metatictactoe` → `party.mttt.isstiaung.me`. (Or add them by hand under
-   each worker's *Settings → Domains & Routes*.)
-
-> Brief gap: `mttt.isstiaung.me` is down between deleting the Pages project and the web worker's
-> first successful build. Do the web worker setup right after the delete to keep it short.
-
-## Manual deploy (fallback)
-
-From a checkout, with `npx wrangler login` done once:
-
-```bash
-# Game server
-npx wrangler deploy --config packages/party/wrangler.jsonc
-
-# Web app — build first (Vite reads web/.env.production.local for the two VITE_ vars), then deploy
-npm run build --prefix web
-npx wrangler deploy --config web/wrangler.jsonc
-```
-
-For local prod builds the two `VITE_` values live in `web/.env.production.local` (gitignored); see
-[`web/.env.example`](web/.env.example).
+`isstiaung.me` zone: `metatictactoe-web` → `mttt.isstiaung.me`, and `metatictactoe` →
+`party.mttt.isstiaung.me`. A domain can attach to only **one** resource, so it must not already
+be on another Worker or a Pages project.
 
 ## Abuse gate — Turnstile connection gate (game server)
 
@@ -115,7 +74,7 @@ The gate is **off until you configure it** (so local dev and CI stay zero-setup)
    `VITE_TURNSTILE_SITE_KEY` build var above) and the **Secret key** (private — used below).
 
 2. **Set the game-server worker's secrets** (the gate becomes active once *both* are set; they
-   persist across Workers Builds deploys):
+   persist across deploys):
    ```bash
    cd packages/party
    echo "<your-turnstile-secret-key>" | npx wrangler secret put TURNSTILE_SECRET
@@ -123,8 +82,8 @@ The gate is **off until you configure it** (so local dev and CI stay zero-setup)
    ```
    (No redeploy needed for secrets to take effect, but a deploy is harmless.)
 
-3. **Web build already has the site key** via the `VITE_TURNSTILE_SITE_KEY` build variable (above)
-   and `web/.env.production.local` for local builds.
+3. **The web build already has the site key**: `VITE_TURNSTILE_SITE_KEY` in
+   `web/.env.production.local` (above).
 
 **Verify** the live gate (should print `401`; `--http1.1` matters — over HTTP/2 the WebSocket
 `Upgrade` is dropped, the request never reaches the gate, and you get a misleading `404`):
