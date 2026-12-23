@@ -134,4 +134,4 @@ The first version of MetaTicTacToe was a native Android app written in Java; it'
 
 ## License
 
-[**MIT**](LICENSE) © Sainath Rajagopal. You're free to use, copy, modify, and distribute this code, including commercially, as long as the copyright and license notice are kept. It comes **without any warranty** — see [`LICENSE`](LICENSE) for the full text.
+[**MIT**](LICENSE). You're free to use, copy, modify, and distribute this code, including commercially, as long as the copyright and license notice are kept. It comes **without any warranty** — see [`LICENSE`](LICENSE) for the full text.
