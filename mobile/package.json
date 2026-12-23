@@ -4,7 +4,6 @@
   "main": "index.ts",
   "description": "Mobile (Expo / React Native) client for MetaTicTacToe (Ultimate / Meta Tic-Tac-Toe).",
   "license": "MIT",
-  "author": "Sainath Rajagopal <hello@isstiaung.me>",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/isstiaung/MetaTicTacToe.git",

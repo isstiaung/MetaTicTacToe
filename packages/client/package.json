@@ -5,7 +5,6 @@
   "type": "module",
   "description": "Framework-agnostic online client for MetaTicTacToe: the session state machine, its socket driver, and the session-token store. Shared by the web and mobile apps.",
   "license": "MIT",
-  "author": "Sainath Rajagopal <hello@isstiaung.me>",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/isstiaung/MetaTicTacToe.git",
