@@ -23,7 +23,10 @@ interface SeatState {
   playerId: string;
   name: string;
   connected: boolean;
-  /** Epoch-ms when this seat last went offline, or `null` while connected. */
+  /**
+   * Epoch-ms from which this seat counts as offline, or `null` while connected: when it went
+   * offline, or the start of the current game if it was already offline by then.
+   */
   disconnectedAt: number | null;
 }
 
@@ -159,6 +162,19 @@ function setSeat(room: RoomState, seat: Seat, value: SeatState): RoomState {
 }
 
 /**
+ * A game is starting. The claim grace period measures time offline *during* a game, so a seat
+ * that is already offline starts its clock now: the opponent has to give it the full
+ * {@link CLAIM_WIN_AFTER_MS} to turn up, rather than claim a game it was never present for.
+ */
+function restartGrace(room: RoomState, now: number): RoomState {
+  for (const seat of ['X', 'O'] as const) {
+    const s = room.seats[seat];
+    if (s && !s.connected) room = setSeat(room, seat, { ...s, disconnectedAt: now });
+  }
+  return room;
+}
+
+/**
  * Derive the move clock for the room's current status.
  *
  * - Not `playing`, or **the opening move** (no move played yet) → `null` (no clock).
@@ -220,6 +236,9 @@ export function reduce(
         return error(room, 'room_full', 'This game already has two players.');
       }
       room = { ...room, status: recomputeStatus(room) };
+      // The second player just made the game playable. The first may have gone offline while
+      // waiting: their grace period starts with the game, not from when they left the lobby.
+      if (!wasPlaying && room.status === 'playing') room = restartGrace(room, now);
       // Start the clock when the second player makes the game playable; a plain
       // reconnect into an in-progress game keeps the already-running clock.
       room = { ...room, turnDeadline: nextDeadline(room, now, !wasPlaying), lastActivityAt: now };
@@ -260,6 +279,8 @@ export function reduce(
         };
         room = { ...room, status: recomputeStatus(room) };
         room = { ...room, turnDeadline: nextDeadline(room, now, true) };
+        // The player who asked may have dropped since: their grace period starts with this game.
+        room = restartGrace(room, now);
         reseated = true;
       }
       room = { ...room, lastActivityAt: now };

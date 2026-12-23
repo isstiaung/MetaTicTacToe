@@ -130,9 +130,9 @@ Durable Objects** (via `partyserver`; one Durable Object = one match room, keyed
   `web/wrangler.jsonc`) — both auto-deployed by **Cloudflare Workers Builds** on merge to the
   `deploy-app` branch (no manual deploys, no GitHub Actions). See `DEPLOY.md`.
 - **Abuse gate (anonymous, no accounts):** because the Worker is publicly addressable, the
-  `fetch` handler gates the socket in `onBeforeConnect` — it rejects (401) any connection without a
-  valid short-lived HMAC **session token**, and rate-limits per IP (`ratelimits` in
-  `wrangler.jsonc`). The client earns a token by passing an invisible **Cloudflare Turnstile**
+  `fetch` handler gates the socket in `onBeforeConnect` — it refuses (404) any room name that is
+  not a room code, rejects (401) any connection without a valid short-lived HMAC **session
+  token**, and rate-limits per IP (`ratelimits` in `wrangler.jsonc`). The client earns a token by passing an invisible **Cloudflare Turnstile**
   challenge (web: `web/src/online/Turnstile.tsx`; mobile: a WebView in
   `mobile/src/components/TurnstileModal.tsx`) and exchanging it at `POST /auth`; the socket reuses
   the token across reconnects, and both apps mint a fresh one before it expires while in a room
