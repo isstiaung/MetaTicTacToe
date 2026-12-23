@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import {
   applyTimeout,
   CLAIM_WIN_AFTER_MS,
+  claimableAt,
   createRoom,
   reduce,
   disconnect,
@@ -316,6 +317,38 @@ describe('claiming the win (opponent offline)', () => {
     expect(r.room.game.winner).toBe('X');
     expect(r.room.forfeit).toBe('O');
     expect(r.room.turnDeadline).toBeNull();
+  });
+
+  it('starts the grace period with the game when the host left the lobby earlier', () => {
+    let room = createRoom('ABCD', 0);
+    room = reduce(room, undefined, join('p1', 'Alice'), 0).room;
+    room = disconnect(room, 'p1', 1_000).room; // Alice closes the tab while waiting
+    room = reduce(room, undefined, join('p2', 'Bob'), 600_000).room; // Bob opens the link later
+
+    expect(room.status).toBe('playing');
+    expect(claimableAt(room)).toBe(600_000 + CLAIM_WIN_AFTER_MS);
+    const early = reduce(room, 'p2', claim, 600_000);
+    expect(early.reply[0]).toMatchObject({ type: 'error', code: 'cannot_claim' });
+    expect(early.room.status).toBe('playing');
+    // Alice still gets the full minute; after it, the claim stands.
+    expect(reduce(room, 'p2', claim, 600_000 + CLAIM_WIN_AFTER_MS).room.forfeit).toBe('X');
+  });
+
+  it('starts the grace period with the rematch when the player who asked has dropped', () => {
+    let room = reduce(finished(), 'p1', { type: 'rematch' }, 1_000).room; // Alice asks
+    room = disconnect(room, 'p1', 2_000).room; // ...and her connection drops
+    room = reduce(room, 'p2', { type: 'rematch' }, 300_000).room; // Bob accepts much later
+
+    expect(room.status).toBe('playing');
+    expect(claimableAt(room)).toBe(300_000 + CLAIM_WIN_AFTER_MS);
+    const early = reduce(room, 'p2', claim, 300_000);
+    expect(early.reply[0]).toMatchObject({ type: 'error', code: 'cannot_claim' });
+  });
+
+  it('keeps the original time for a player who dropped mid-game and whose opponent rejoins', () => {
+    let room = bobGone(); // Bob offline since 10_000, mid-game
+    room = reduce(room, undefined, join('p1', 'Alice'), 30_000).room; // Alice reconnects
+    expect(claimableAt(room)).toBe(10_000 + CLAIM_WIN_AFTER_MS);
   });
 
   it('clears the forfeit when a rematch starts', () => {
