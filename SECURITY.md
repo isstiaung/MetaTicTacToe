@@ -10,7 +10,7 @@ Instead, report them privately via either:
   vulnerability** tab ([GitHub docs](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)), or
 - **Email** — **hello@isstiaung.me**.
 
-Please include enough detail to reproduce the issue (affected component — engine, web, mobile, or the
+Please include enough detail to reproduce the issue (affected component — engine, web, or the
 party server — steps, and impact). We'll acknowledge your report as soon as we can and keep you
 updated on the fix. Please give us a reasonable chance to address the issue before any public
 disclosure.

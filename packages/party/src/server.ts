@@ -8,7 +8,7 @@
  * hibernation/eviction, and fans out replies and the room state (to seated players only). All testable logic lives in `room.ts`.
  *
  * The Durable Object binding is named `Main`, which partyserver maps to the default party "main"
- * that partysocket uses — so the web and mobile clients connect unchanged.
+ * that partysocket uses — so the web client connects unchanged.
  *
  * Abuse prevention (see `auth.ts`): the `fetch` handler exposes a `/auth` endpoint that trades a
  * Cloudflare Turnstile solve for a short-lived session token, and `onBeforeConnect` rejects any

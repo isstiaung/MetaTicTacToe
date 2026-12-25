@@ -3,8 +3,8 @@
 /**
  * Room codes — the short, shareable names of online match rooms.
  *
- * Shared by both clients so a code generated on one platform is typed, parsed and
- * normalised identically on the other (and in shared links).
+ * Shared by the server and the web client so a code is generated, typed, parsed and
+ * normalised identically everywhere (and in shared links).
  */
 
 /** Code alphabet: A–Z and 2–9 minus the ambiguous O/I/0/1. 32 symbols, so `byte % 32` is unbiased. */
@@ -27,7 +27,7 @@ const defaultRandomBytes: RandomBytes = (count) => {
 
 /**
  * Generate a fresh room code (e.g. "K7P2"). `randomBytes` is injectable for runtimes without
- * Web Crypto (React Native passes expo-crypto's `getRandomBytes`) and for tests.
+ * Web Crypto, and for tests.
  */
 export function generateRoomCode(randomBytes: RandomBytes = defaultRandomBytes): string {
   const bytes = randomBytes(ROOM_CODE_LENGTH);

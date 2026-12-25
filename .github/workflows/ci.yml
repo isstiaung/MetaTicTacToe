@@ -78,25 +78,3 @@ jobs:
           path: web/playwright-report/
           retention-days: 7
           if-no-files-found: ignore
-
-  mobile-typecheck:
-    name: Mobile typecheck & bundle
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          # Expo SDK 58 / React Native 0.88 need Node 22.13 or newer.
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mobile/package-lock.json
-      - run: npm ci
-      # postinstall (scripts/link-shared.js) symlinks the shared packages into mobile/node_modules.
-      - run: npm ci --prefix mobile
-      - run: npm run typecheck --prefix mobile
-      # Bundle with Metro: catches anything the shared-package wiring (symlinks, watchFolders)
-      # would only reveal at build time, which the typechecker cannot see.
-      - run: npx expo export --platform android --output-dir "$RUNNER_TEMP/expo-export"
-        working-directory: mobile

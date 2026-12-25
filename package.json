@@ -2,7 +2,7 @@
   "name": "metatictactoe-monorepo",
   "private": true,
   "version": "2.0.0",
-  "description": "Ultimate / Meta Tic-Tac-Toe — a shared TypeScript engine powering web and mobile apps.",
+  "description": "Ultimate / Meta Tic-Tac-Toe — a shared TypeScript engine powering the web app and its online game server.",
   "license": "MIT",
   "repository": {
     "type": "git",

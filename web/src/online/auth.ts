@@ -25,7 +25,7 @@ export const TURNSTILE_SITE_KEY =
 
 const STORAGE_KEY = 'mtt.session';
 
-// The token logic is shared with the mobile app (`@mtt/client`); the web app adds persistence in
+// The token logic lives in `@mtt/client`; the web app adds persistence in
 // `sessionStorage`, so a token minted earlier in this tab survives a page refresh.
 const tokens = createTokenStore({
   host: PARTYKIT_HOST,

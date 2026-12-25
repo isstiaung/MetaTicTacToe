@@ -121,7 +121,7 @@ export async function verifyTurnstile(
 
 /**
  * The connect-gate decision. `authSecret` unset (local dev) disables the gate entirely so
- * `wrangler dev` and mobile-against-dev keep working with no setup. In production the
+ * `wrangler dev` keeps working with no setup. In production the
  * secret is set, so a valid session token in the URL's `?token=` is required.
  */
 export async function authorizeConnection(

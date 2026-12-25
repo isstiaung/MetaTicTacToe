@@ -3,7 +3,7 @@
 /**
  * Wire protocol for online MetaTicTacToe.
  *
- * Shared by the PartyKit server (`@mtt/party`) and both clients (web + mobile) so the
+ * Shared by the PartyKit server (`@mtt/party`) and the web client so the
  * contract stays type-safe and in one place. The game state itself is the engine's
  * `GameState` — the server is authoritative and broadcasts it verbatim.
  */

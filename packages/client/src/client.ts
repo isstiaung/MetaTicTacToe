@@ -3,7 +3,7 @@
 /**
  * The driver for the online session machine: owns the socket and the player's identity, feeds
  * socket events into `transition`, and performs the effects it returns. No React, no DOM, no
- * `partysocket` import — each app supplies its own socket factory and identity source, and wraps
+ * `partysocket` import — the app supplies the socket factory and identity source, and wraps
  * `subscribe` / `getState` in a hook.
  */
 import type { ClientMessage, ServerMessage } from '@mtt/protocol';
