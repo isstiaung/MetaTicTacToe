@@ -7,12 +7,6 @@ build/
 web/dist/
 *.tsbuildinfo
 
-# Expo / React Native
-.expo/
-.expo-shared/
-mobile/android/
-mobile/ios/
-
 # PartyKit (server dev cache / wrangler)
 .partykit/
 .wrangler/

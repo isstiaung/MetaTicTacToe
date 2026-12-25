@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Framework-agnostic online client for MetaTicTacToe: the session state machine, its socket driver, and the session-token store. Shared by the web and mobile apps.",
+  "description": "Framework-agnostic online client for MetaTicTacToe: the session state machine, its socket driver, and the session-token store.",
   "license": "MIT",
   "repository": {
     "type": "git",

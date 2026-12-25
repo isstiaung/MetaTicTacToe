@@ -2,8 +2,7 @@
 
 **Two Cloudflare Workers, deployed from a local checkout with one command.** Nothing deploys from
 a branch: there is no git-connected build (Cloudflare Workers Builds) and no deploy workflow, so a
-merge to `main` ships nothing by itself. Everything fits free hobby tiers (the only optional cost
-is the Play Store's one-time $25, mobile only).
+merge to `main` ships nothing by itself. Everything fits free hobby tiers.
 
 | Worker | What it is | Host | Config |
 | --- | --- | --- | --- |
@@ -147,18 +146,6 @@ Notes:
 - Tune the limits in [`packages/party/wrangler.jsonc`](packages/party/wrangler.jsonc) (`ratelimits`)
   and the session TTL / CORS origin (`WEB_ORIGIN`) in `packages/party/src/server.ts`. `WEB_ORIGIN`
   is `"*"` (fine — `/auth` requires a Turnstile solve); tighten to `https://mttt.isstiaung.me` if you like.
-
-## Mobile — later
-
-Not deployed yet. When ready: set `mobile/app.json` → `expo.extra.partykitHost` to
-`party.mttt.isstiaung.me`, then build with EAS (`eas build -p android --profile preview` for a
-shareable APK, or `--profile production` + Play Store). EAS must see the monorepo root so `packages/*`
-resolve (metro `watchFolders` + the `postinstall` symlink) — follow Expo's monorepo guide.
-
-> **Heads-up:** the mobile client solves Turnstile in a WebView (`TurnstileModal`). A *real* site
-> key only renders on its allow-listed hostnames, so also set `expo.extra.turnstileSiteKey` and
-> `expo.extra.turnstilePageOrigin` (the web app's origin, e.g. `https://mttt.isstiaung.me`) in
-> `mobile/app.json` before pointing it at the gated production server.
 
 ## Local dev
 

@@ -54,7 +54,7 @@ function metaGridEmoji(state: GameState): string {
 /**
  * A shareable, plain-text summary of a finished (or in-progress) game:
  * the result, the board-won score, and an emoji snapshot of the meta board.
- * Both clients use this for the "Share" action.
+ * The web app uses this for the "Share" action.
  */
 export function gameSummaryText(state: GameState, opts: SummaryOptions = {}): string {
   const score = boardScore(state);

@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Modern-minimal design tokens, shared by the web and mobile apps.
+ * Modern-minimal design tokens for the web app.
  *
  * Direction: a calm, precise "strategy game on cool paper" — deliberately cool-toned
  * neutrals (not warm cream), crisp low shadows, and two confident player colors:
  * indigo for X, emerald for O. The active-board glow is the one place we spend boldness.
  *
- * Primitives are platform-neutral (hex strings + unitless numbers) so they work for both
- * CSS and React Native StyleSheet. A few helpers expose web (`boxShadow` string) and
- * native (`elevation` + shadow props) variants. Evolve the look here once; both apps follow.
+ * Primitives are plain values (hex strings + unitless numbers); `web/src/theme.ts` turns them
+ * into CSS variables. Evolve the look here once.
  */
 
 export const palette = {
@@ -94,28 +93,17 @@ export const motion = {
   fast: 120,
   base: 180,
   slow: 260,
-  /** Standard ease-out; usable in CSS transitions and RN Easing.bezier. */
+  /** Standard ease-out, for CSS transitions. */
   easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-  easingBezier: [0.4, 0, 0.2, 1] as const,
 } as const;
 
-/** Soft elevation. Web uses `boxShadow`; native uses the shadow* / elevation fields. */
+/** Soft elevation, as CSS `box-shadow` values. */
 export const shadow = {
   card: {
     boxShadow: '0 1px 2px rgba(20, 22, 30, 0.05), 0 10px 30px rgba(20, 22, 30, 0.07)',
-    shadowColor: '#0F1117',
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 3,
   },
   active: {
     boxShadow: '0 0 0 3px rgba(79, 70, 229, 0.20), 0 10px 28px rgba(79, 70, 229, 0.16)',
-    shadowColor: '#4F46E5',
-    shadowOpacity: 0.25,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
   },
 } as const;
 

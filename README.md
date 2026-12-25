@@ -1,17 +1,16 @@
 # MetaTicTacToe
 
-**Ultimate / Meta Tic-Tac-Toe** — nine tic-tac-toe boards inside one big board, where your move decides where your opponent must play next. Built as a TypeScript monorepo: one shared game engine powering a **web** app and a **React Native (Expo)** app, with local 2-player, a vs-computer AI, and online PvP.
+**Ultimate / Meta Tic-Tac-Toe** — nine tic-tac-toe boards inside one big board, where your move decides where your opponent must play next. Built as a TypeScript monorepo: one shared game engine powering a **web** app and its online game server, with local 2-player, a vs-computer AI, and online PvP.
 
 ### ▶️ Play now: **[mttt.isstiaung.me](https://mttt.isstiaung.me)** — free, no sign-up
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB)
 ![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
-![Expo](https://img.shields.io/badge/Expo-000020?logo=expo&logoColor=white)
 ![Vitest](https://img.shields.io/badge/tested%20with-Vitest-6E9F18?logo=vitest&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> This started life as a native Android (Java) app and was rewritten as a shared-engine web + mobile codebase.
+> This started life as a native Android (Java) app and was rewritten in TypeScript as a web app around a shared rules engine.
 
 ## How to play
 
@@ -27,12 +26,12 @@ You play on a 3×3 grid of nine small tic-tac-toe boards.
 
 ## Features
 
-- 🎮 **Local 2-player** (pass-and-play) on web and mobile
+- 🎮 **Local 2-player** (pass-and-play)
 - 🤖 **Vs-computer** with Easy, Medium and Hard difficulty (iterative-deepening alpha-beta search)
 - 🌐 **Online PvP** — play a friend over the internet via a shareable link or room code (authoritative server, reconnect, rematch with sides swapped, claim the win if your opponent leaves)
-- 📴 **Installable, and works offline** on the web — 2 Players and vs Computer need no connection
-- 🧠 **One shared rules engine** — web, mobile, and the server can never disagree on the rules
-- 🎨 **Modern-minimal design** from a shared token system; the active board glows, finished boards fade
+- 📴 **Installable, and works offline** — add it to your phone's home screen; 2 Players and vs Computer need no connection
+- 🧠 **One shared rules engine** — the web app and the server can never disagree on the rules
+- 🎨 **Modern-minimal design** from one token system; the active board glows, finished boards fade
 - ♿ Accessible and responsive web client (keyboard play, focus management, reduced-motion)
 
 ## Repository layout
@@ -43,18 +42,17 @@ MetaTicTacToe/
 │  ├─ engine/   # @mtt/engine   — pure-TS rules + AI (no UI), with vitest tests
 │  ├─ theme/    # @mtt/theme    — shared modern-minimal design tokens
 │  ├─ protocol/ # @mtt/protocol — online wire types (shared by server + clients)
-│  ├─ client/   # @mtt/client   — online client state machine + socket driver (shared by both apps)
+│  ├─ client/   # @mtt/client   — online client state machine + socket driver (no React, no DOM)
 │  └─ party/    # @mtt/party    — Cloudflare Workers server (partyserver, reuses the engine)
 ├─ web/         # Vite + React + TypeScript
-├─ mobile/      # Expo (React Native) + TypeScript, Android target
 └─ CLAUDE.md    # contributor / agent guide (deep detail)
 ```
 
-`web/` and `mobile/` are standalone apps that consume the shared packages by **path alias to their TypeScript source** — no build step for the shared code. See [`CLAUDE.md`](CLAUDE.md) for the wiring details.
+`web/` is a standalone app that consumes the shared packages by **path alias to their TypeScript source** — no build step for the shared code. See [`CLAUDE.md`](CLAUDE.md) for the wiring details.
 
 ## Getting started
 
-**Prerequisites:** Node.js 22+ and npm (20 is enough for everything except the local game server, the web end-to-end tests and the mobile app). For the mobile app, the [Expo](https://docs.expo.dev/) tooling (`npx expo`), plus an Android emulator or the Expo Go app to run on a device.
+**Prerequisites:** Node.js 22+ and npm (20 is enough for everything except the local game server and the web end-to-end tests).
 
 ```bash
 git clone git@github.com:isstiaung/MetaTicTacToe.git
@@ -70,16 +68,6 @@ cd web
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # type-check + production build to web/dist
-```
-
-### Run the mobile app
-
-```bash
-cd mobile
-npm install        # also symlinks the shared packages (postinstall)
-npx expo start             # then press "a" for Android, or scan with Expo Go
-npx expo start --android   # launch straight to an emulator/device
-npm run typecheck
 ```
 
 ### Engine tests & types
@@ -104,9 +92,7 @@ npm run dev -w @mtt/party     # serves ws://127.0.0.1:1999
 npm test -w @mtt/party        # server-logic tests
 ```
 
-Point the clients at it:
-- **Web** — `VITE_PARTYKIT_HOST` (defaults to `127.0.0.1:1999`). Open two tabs → Create in one, Join with the code in the other.
-- **Mobile** — `app.json` → `expo.extra.partykitHost`. Web / iOS-sim use `127.0.0.1:1999`, the **Android emulator** uses `10.0.2.2:1999`, and a **physical device** needs the dev machine's LAN IP.
+Point the web app at it with `VITE_PARTYKIT_HOST` (defaults to `127.0.0.1:1999`). Open two tabs → Create in one, Join with the code in the other.
 
 Deploy to your own Cloudflare account (free) with `npm run deploy -w @mtt/party` (`wrangler deploy`),
 then set the host values to the resulting `*.workers.dev` URL. See [`DEPLOY.md`](DEPLOY.md).
@@ -117,11 +103,11 @@ then set the host values to the resulting `*.workers.dev` URL. See [`DEPLOY.md`]
 
 ## Architecture
 
-The heart of the project is **`@mtt/engine`** — a small, pure, framework-agnostic TypeScript module that owns all the rules and the AI. It exposes an immutable `GameState` and functions like `createGame`, `applyMove` (throws on illegal moves), `getLegalMoves`, `isLegalMove`, and `chooseAiMove`. Both UIs hold one `GameState` and replace it via the engine — they never re-implement the rules.
+The heart of the project is **`@mtt/engine`** — a small, pure, framework-agnostic TypeScript module that owns all the rules and the AI. It exposes an immutable `GameState` and functions like `createGame`, `applyMove` (throws on illegal moves), `getLegalMoves`, `isLegalMove`, and `chooseAiMove`. The UI holds one `GameState` and replaces it via the engine — it never re-implements the rules.
 
-Because the engine has no UI or platform dependencies, the **same code** runs in the browser, in React Native, in tests, in a Web Worker (the web app's AI), and on the online game server.
+Because the engine has no UI or platform dependencies, the **same code** runs in the browser, in tests, in a Web Worker (the web app's AI), and on the online game server.
 
-The look comes from **`@mtt/theme`**, a single set of design tokens (palette, spacing, type, motion, shadows) shared by both apps, so the design stays consistent and evolves from one place.
+The look comes from **`@mtt/theme`**, a single set of design tokens (palette, spacing, type, motion, shadows), so the design stays consistent and evolves from one place.
 
 ## Roadmap
 
@@ -132,6 +118,8 @@ The look comes from **`@mtt/theme`**, a single set of design tokens (palette, sp
 ## The original Android app
 
 The first version of MetaTicTacToe was a native Android app written in Java; it's no longer maintained, and the rules in `@mtt/engine` are a faithful port of its logic.
+
+A React Native (Expo) app also lived in `mobile/` until December 2026. It was removed because the web app installs to a phone's home screen and works offline, which covers the same ground; it remains in the git history (last at commit `18da31b`).
 
 ## License
 

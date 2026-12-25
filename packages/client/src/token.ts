@@ -6,8 +6,8 @@
  * The app solves a Cloudflare Turnstile challenge, then trades that token at `POST /auth` for a
  * short-lived *session* token. The store caches it and hands it to the socket on every
  * (re)connect, so reconnects never trigger another challenge. Everything environment-specific —
- * `fetch`, the clock, optional persistence — is injected, so this runs unchanged on web and
- * React Native and is unit-testable.
+ * `fetch`, the clock, optional persistence — is injected, so this needs no DOM and is
+ * unit-testable.
  */
 
 /** Tokens are treated as expired this long before their real expiry. */
@@ -63,7 +63,7 @@ export function authBaseUrl(host: string): string {
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
-/** Minimal base64 decoder — React Native has no `atob` in its type lib. */
+/** Minimal base64 decoder, so this module needs no DOM `atob`. */
 function decodeBase64(input: string): string {
   const str = input.replace(/=+$/, '');
   let output = '';

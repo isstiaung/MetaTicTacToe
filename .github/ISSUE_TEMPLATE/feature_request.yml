@@ -8,7 +8,6 @@ body:
       label: Which part?
       options:
         - "Web app"
-        - "Mobile app (Expo / Android)"
         - "Online play"
         - "Game rules / AI (engine)"
         - "Design / theme"

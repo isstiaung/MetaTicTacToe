@@ -4,8 +4,7 @@
  * Online (internet PvP) game hook, plus the web app's identity and room-link helpers.
  *
  * The connection lifecycle and wire protocol live in `@mtt/client` — an explicit state machine
- * (`idle → connecting → joining → joined`, or `rejected`) shared with the mobile app and unit
- * tested there. This hook only supplies the browser-specific parts: a `partysocket` connection,
+ * (`idle → connecting → joining → joined`, or `rejected`), unit tested there. This hook only supplies the browser-specific parts: a `partysocket` connection,
  * the persisted identity, and a React subscription. The server is authoritative: the UI renders
  * the `sync` it broadcasts and never calls `applyMove` itself.
  */

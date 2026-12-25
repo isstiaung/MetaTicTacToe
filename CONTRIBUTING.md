@@ -1,8 +1,8 @@
 # Contributing to MetaTicTacToe
 
 Thanks for your interest in contributing! MetaTicTacToe is **Ultimate / Meta Tic-Tac-Toe** — a
-TypeScript monorepo with one shared, framework-agnostic rules engine driving a **web** app and a
-**React Native (Expo)** app, plus an authoritative online server on Cloudflare Workers.
+TypeScript monorepo with one shared, framework-agnostic rules engine driving a **web** app and an
+authoritative online server on Cloudflare Workers.
 
 By contributing you agree that your contributions are licensed under the project's
 [MIT License](LICENSE).
@@ -15,10 +15,10 @@ functions. If you add or change a rule:
 
 1. Make the change in `@mtt/engine`.
 2. Add or update a [vitest](https://vitest.dev) test for it (`packages/engine/src/*.test.ts`).
-3. Let the web and mobile apps consume the new behavior — don't duplicate it in the UI.
+3. Let the web app consume the new behavior — don't duplicate it in the UI.
 
-Keep `@mtt/engine` framework-agnostic: **no React, DOM, or React Native imports**, so it runs in the
-web, mobile, tests, and the Cloudflare Worker alike.
+Keep `@mtt/engine` framework-agnostic: **no React or DOM imports**, so it runs in the web app, a
+Web Worker, tests, and the Cloudflare Worker alike.
 
 ## Project layout
 
@@ -29,16 +29,15 @@ packages/protocol   @mtt/protocol — online wire types (reuses engine types)
 packages/client     @mtt/client   — online client: session state machine, socket driver, token store + tests
 packages/party      @mtt/party    — Cloudflare Workers game server + tests
 web/                Vite + React + TS web app
-mobile/             Expo React Native app (Android target)
 ```
 
 See [`CLAUDE.md`](CLAUDE.md) for a deeper architecture tour (engine API, indexing, online design).
 
 ## Development setup
 
-Requires **Node.js 22+** to run the game server locally, the web end-to-end tests (the Cloudflare
-Worker tooling, `wrangler`, needs 22+) and the mobile app (Expo SDK 58 needs 22.13+). The shared
-packages, their tests, and the web app also run on Node 20.
+Requires **Node.js 22+** to run the game server locally and the web end-to-end tests (the Cloudflare
+Worker tooling, `wrangler`, needs 22+). The shared packages, their tests, and the web app also run
+on Node 20.
 
 ```bash
 # 1. Shared packages (engine, theme, protocol, client, party) + tests/typecheck
@@ -51,17 +50,10 @@ cd web
 npm install
 npm run dev         # http://localhost:5173
 npm run build
-
-# 3. Mobile app (standalone — its own node_modules)
-cd ../mobile
-npm install         # postinstall symlinks the shared packages (scripts/link-shared.js)
-npm run typecheck
-npx expo start      # press 'a' for Android (needs Android SDK)
 ```
 
-> `web/` and `mobile/` are **not** workspace members — they're standalone npm projects that reference
-> the shared packages by path alias / symlink. After any `npm install` in `mobile/`, the symlinks are
-> recreated by `postinstall` (or run `npm run link-shared`).
+> `web/` is **not** a workspace member — it's a standalone npm project that references the shared
+> packages by path alias.
 
 ### Running online play locally
 
@@ -80,9 +72,8 @@ See [`DEPLOY.md`](DEPLOY.md) for the production setup.
       `npx playwright install chromium` once).
 - [ ] `npm run typecheck` passes.
 - [ ] If you touched the web app: `npm run build --prefix web` succeeds.
-- [ ] If you touched the mobile app: `npm run typecheck --prefix mobile` succeeds.
 - [ ] Rule/AI changes were made in `@mtt/engine` and covered by a vitest test.
-- [ ] Online client behaviour changes were made in `@mtt/client` (not in the app hooks) and
+- [ ] Online client behaviour changes were made in `@mtt/client` (not in the app's hook) and
       covered by a vitest test.
 - [ ] New source files carry the SPDX header: `// SPDX-License-Identifier: MIT`.
 
@@ -95,7 +86,7 @@ CI runs these same checks on every PR (see [`.github/workflows/ci.yml`](.github/
 - Use **[Conventional Commits](https://www.conventionalcommits.org/)**, matching the existing history:
   - `feat(web): live per-player match stats panel`
   - `fix(online): mint Turnstile session token on the share-link join path`
-  - Common scopes: `engine`, `web`, `mobile`, `online`, `party`, `theme`.
+  - Common scopes: `engine`, `web`, `online`, `party`, `theme`.
 - Keep PRs focused; describe the change and include screenshots / screen recordings for UI work.
 
 ## Reporting bugs & requesting features

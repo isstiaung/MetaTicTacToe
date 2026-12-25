@@ -12,7 +12,6 @@ body:
       label: Which part?
       options:
         - "Web app"
-        - "Mobile app (Expo / Android)"
         - "Online play (rooms / reconnect)"
         - "Game rules / AI (engine)"
         - "Game server (party)"
@@ -42,8 +41,8 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Browser + OS, or device + Android version. Local dev or the hosted app?
-      placeholder: "e.g. Chrome 126 / macOS 14, or Pixel 7 / Android 14 — hosted at mttt.isstiaung.me"
+      description: Browser and OS (or phone). Local dev or the hosted app?
+      placeholder: "e.g. Chrome 126 / macOS 14, or Chrome on a Pixel 7 — hosted at mttt.isstiaung.me"
     validations:
       required: false
   - type: textarea
