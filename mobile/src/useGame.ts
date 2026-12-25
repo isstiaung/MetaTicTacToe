@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { InteractionManager } from 'react-native';
 import {
   applyMove,
   chooseAiMove,
@@ -10,12 +9,16 @@ import {
   type Difficulty,
   type GameState,
 } from '@mtt/engine';
+import { motion } from '@mtt/theme';
 
 /** The local (same-device) game modes. Online play has its own screen and hook. */
 export type Mode = 'two-player' | 'vs-computer';
 
 /** Human is always X in vs-computer; the AI plays O. */
 const AI_PLAYER = 'O';
+
+/** How long the AI waits before searching: the longest motion in the design, so every one is done. */
+const AI_SETTLE_MS = motion.slow;
 
 interface UseGame {
   state: GameState;
@@ -61,9 +64,10 @@ export function useGame(mode: Mode, difficulty: Difficulty): UseGame {
 
     const myGeneration = generation.current;
 
-    // Defer the (potentially expensive) search off the interaction so the
-    // "thinking…" indicator paints and taps stay responsive.
-    const task = InteractionManager.runAfterInteractions(() => {
+    // The search can hold the JS thread for ~250ms. Wait out the move's own animations first
+    // (the board emphasis is driven from JS), so they finish and the "thinking…" indicator
+    // paints before the thread is busy.
+    const timer = setTimeout(() => {
       // Bail if a new game started while we were waiting.
       if (myGeneration !== generation.current) return;
       // Search outside the state updater: updaters must be pure and cheap (React may run them
@@ -72,9 +76,9 @@ export function useGame(mode: Mode, difficulty: Difficulty): UseGame {
       if (!move) return;
       // Commit only if the board is still the one that was searched.
       setState((prev) => (prev === state ? applyMove(prev, move.board, move.cell) : prev));
-    });
+    }, AI_SETTLE_MS);
 
-    return () => task.cancel();
+    return () => clearTimeout(timer);
   }, [thinking, difficulty, state]);
 
   return { state, mode, difficulty, thinking, play, newGame };

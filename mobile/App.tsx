@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, SafeAreaView, StatusBar, StyleSheet } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { palette } from '@mtt/theme';
 import type { Difficulty } from '@mtt/engine';
 import { LandingScreen } from './src/screens/LandingScreen';
@@ -236,21 +238,24 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="dark-content" backgroundColor={palette.bg} />
-      {content}
-      <TurnstileModal
-        visible={gate.phase !== 'hidden'}
-        failed={gate.phase === 'failed'}
-        attempt={gate.phase === 'hidden' ? 0 : gate.attempt}
-        onToken={handleTurnstileToken}
-        onError={failGate}
-        onRetry={retryGate}
-        onCancel={cancelGate}
-        // A dev server runs with the connect gate off, so it can be entered without a token.
-        onContinueAnyway={IS_DEV_SERVER ? continueWithoutToken : undefined}
-      />
-    </SafeAreaView>
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.root}>
+        {/* The app draws edge to edge: the status bar sits over the page's own background. */}
+        <StatusBar style="dark" />
+        {content}
+        <TurnstileModal
+          visible={gate.phase !== 'hidden'}
+          failed={gate.phase === 'failed'}
+          attempt={gate.phase === 'hidden' ? 0 : gate.attempt}
+          onToken={handleTurnstileToken}
+          onError={failGate}
+          onRetry={retryGate}
+          onCancel={cancelGate}
+          // A dev server runs with the connect gate off, so it can be entered without a token.
+          onContinueAnyway={IS_DEV_SERVER ? continueWithoutToken : undefined}
+        />
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 

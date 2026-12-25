@@ -30,16 +30,24 @@ config.resolver.nodeModulesPaths = [
 //
 // `extraNodeModules` is a belt-and-suspenders alias to the package roots for
 // tooling that walks the resolver map directly.
-config.resolver.extraNodeModules = {
+const shared = {
   '@mtt/engine': path.resolve(workspaceRoot, 'packages/engine'),
   '@mtt/theme': path.resolve(workspaceRoot, 'packages/theme'),
   '@mtt/protocol': path.resolve(workspaceRoot, 'packages/protocol'),
   '@mtt/client': path.resolve(workspaceRoot, 'packages/client'),
 };
+config.resolver.extraNodeModules = shared;
 
-// The shared packages declare `"exports": { ".": "./src/index.ts" }`. Metro's
-// package-`exports` resolution won't select a `.ts` source entry, so disable it
-// and fall back to the classic `main`/`module` fields (both src/index.ts).
-config.resolver.unstable_enablePackageExports = false;
+// Package `exports` resolution stays ON: react-native itself needs it (it imports its own
+// `react-native/react-private-interface` subpath). The shared packages are the one exception
+// — they are TS source with no build step — so they are pointed straight at their entry file
+// instead of being left to `main`/`exports`.
+const defaultResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (shared[moduleName]) {
+    return { type: 'sourceFile', filePath: path.join(shared[moduleName], 'src', 'index.ts') };
+  }
+  return (defaultResolveRequest ?? context.resolveRequest)(context, moduleName, platform);
+};
 
 module.exports = config;
