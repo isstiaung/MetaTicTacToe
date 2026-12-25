@@ -23,7 +23,8 @@ function fallbackId(): string {
   return `p_${rand()}${rand()}`;
 }
 
-function newPlayerId(): string {
+/** A fresh random id. React Native has no global `crypto`, so this goes through `expo-crypto`. */
+export function newId(): string {
   try {
     return Crypto.randomUUID();
   } catch {
@@ -36,12 +37,12 @@ export async function loadPlayerId(): Promise<string> {
   try {
     const existing = await AsyncStorage.getItem(PLAYER_ID_KEY);
     if (existing) return existing;
-    const id = newPlayerId();
+    const id = newId();
     await AsyncStorage.setItem(PLAYER_ID_KEY, id);
     return id;
   } catch {
     // Storage failed — still hand back a usable (ephemeral) id.
-    return newPlayerId();
+    return newId();
   }
 }
 

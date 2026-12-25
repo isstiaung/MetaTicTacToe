@@ -96,9 +96,12 @@ are **standalone** npm projects (their own `node_modules`), not workspace member
 Metro's monorepo-hoisting pain. They reference `@mtt/engine` / `@mtt/theme` / `@mtt/protocol` / `@mtt/client` by **path alias**
 to the TS source (adding a shared package means touching every place listed here):
 - **web** — `vite.config.ts` `resolve.alias` + `server.fs.allow` (repo root); `tsconfig` `paths`.
-- **mobile** — `metro.config.js` `watchFolders` = repo root + `extraNodeModules`, plus a
-  `postinstall` (`scripts/link-shared.js`) that symlinks the packages into `mobile/node_modules`
-  (Expo scopes Metro's server to the app root, so the symlink is required); `tsconfig` `paths`.
+- **mobile** — `metro.config.js` `watchFolders` = repo root, plus a `resolveRequest` that points
+  each `@mtt/*` name straight at its `src/index.ts` (package `exports` resolution stays on, as
+  react-native needs it; the shared packages are the exception because they are unbuilt source),
+  plus a `postinstall` (`scripts/link-shared.js`) that symlinks the packages into
+  `mobile/node_modules` (Expo scopes Metro's server to the app root, so the symlink is
+  required); `tsconfig` `paths`.
 
 ## Online play (internet PvP)
 
@@ -129,8 +132,11 @@ Durable Objects** (via `partyserver`; one Durable Object = one match room, keyed
   every open, intents dropped unless seated on a live link, idempotent leave). `src/token.ts` is
   the session-token store. Each app's `useOnlineGame` hook (`web/src/online`, `mobile/src/online`)
   is a ~30-line adapter: a `partysocket` factory (auto-reconnect — covers backgrounded phones),
-  the persisted identity, and `useSyncExternalStore`. **Change online behaviour in
-  `@mtt/client` with a test, not in the hooks.** Players set a display name and get a stable
+  the persisted identity, and `useSyncExternalStore`. React Native lacks two browser globals
+  `partysocket` reaches for, so the mobile hook passes the socket its own `id` (made with
+  `expo-crypto`; there is no global `crypto`) and imports `mobile/src/online/polyfills.ts`
+  (`MessageEvent`) first — without either, the socket never opens or dies on its first message.
+  **Change online behaviour in `@mtt/client` with a test, not in the hooks.** Players set a display name and get a stable
   anonymous `playerId`, persisted locally (localStorage / AsyncStorage). The board components
   are reused unchanged; online just feeds server state and locks input off-turn.
 - **Host config:** web reads `VITE_PARTYKIT_HOST` (default `127.0.0.1:1999`); mobile reads

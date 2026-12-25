@@ -13,12 +13,13 @@
  * client re-sends `join` on every open so the server re-binds the socket to our existing seat.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import './polyfills';
 import { PartySocket } from 'partysocket';
 import { createOnlineClient, toView } from '@mtt/client';
 import type { OnlineView } from '@mtt/client';
 import { currentSessionToken } from './auth';
 import { PARTYKIT_HOST } from './config';
-import { loadName, loadPlayerId } from './identity';
+import { loadName, loadPlayerId, newId } from './identity';
 
 /** What the online screen renders: the session view plus the actions a player can take. */
 export interface UseOnlineGame extends OnlineView {
@@ -46,6 +47,10 @@ export function useOnlineGame(code: string): UseOnlineGame {
         new PartySocket({
           host: PARTYKIT_HOST,
           room,
+          // The connection's own id. Given here because `partysocket` would otherwise make one
+          // with the global `crypto`, which React Native does not have — it throws, and the
+          // socket never opens.
+          id: newId(),
           query: async () => ({ token: currentSessionToken() }),
         }),
     }),

@@ -29,6 +29,9 @@
       "turnstileSiteKey": "1x00000000000000000000AA",
       "turnstilePageOrigin": "",
       "webAppUrl": ""
-    }
+    },
+    "plugins": [
+      "expo-status-bar"
+    ]
   }
 }

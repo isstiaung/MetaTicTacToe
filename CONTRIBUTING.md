@@ -36,9 +36,9 @@ See [`CLAUDE.md`](CLAUDE.md) for a deeper architecture tour (engine API, indexin
 
 ## Development setup
 
-Requires **Node.js 22+** to run the game server locally and the web end-to-end tests (the Cloudflare
-Worker tooling, `wrangler`, needs 22+). The shared packages, their tests, and the web and mobile
-apps also run on Node 20.
+Requires **Node.js 22+** to run the game server locally, the web end-to-end tests (the Cloudflare
+Worker tooling, `wrangler`, needs 22+) and the mobile app (Expo SDK 58 needs 22.13+). The shared
+packages, their tests, and the web app also run on Node 20.
 
 ```bash
 # 1. Shared packages (engine, theme, protocol, client, party) + tests/typecheck

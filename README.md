@@ -54,7 +54,7 @@ MetaTicTacToe/
 
 ## Getting started
 
-**Prerequisites:** Node.js 22+ and npm (20 is enough for everything except the local game server and the web end-to-end tests). For the mobile app, the [Expo](https://docs.expo.dev/) tooling (`npx expo`), plus an Android emulator or the Expo Go app to run on a device.
+**Prerequisites:** Node.js 22+ and npm (20 is enough for everything except the local game server, the web end-to-end tests and the mobile app). For the mobile app, the [Expo](https://docs.expo.dev/) tooling (`npx expo`), plus an Android emulator or the Expo Go app to run on a device.
 
 ```bash
 git clone git@github.com:isstiaung/MetaTicTacToe.git
