@@ -5,6 +5,7 @@ npm-debug.log*
 
 node_modules
 dist
+dist-e2e
 dist-ssr
 *.local
 
