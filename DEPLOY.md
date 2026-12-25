@@ -11,7 +11,8 @@ is the Play Store's one-time $25, mobile only).
 | `metatictactoe-web` | **Web app** — the Vite SPA (assets-only worker) | `mttt.isstiaung.me` | `web/wrangler.jsonc` |
 
 Players visit **`mttt.isstiaung.me`** (web worker); the app connects to **`party.mttt.isstiaung.me`**
-(game server) for online play. Both also stay reachable on their `*.workers.dev` hosts.
+(game server) for online play. Their `*.workers.dev` hosts are off: each Worker answers only on
+its custom domain.
 
 ## Deploy: `npm run deploy`
 
@@ -58,6 +59,49 @@ includes the account ID. To check, or to disconnect: Cloudflare dashboard → **
 `isstiaung.me` zone: `metatictactoe-web` → `mttt.isstiaung.me`, and `metatictactoe` →
 `party.mttt.isstiaung.me`. A domain can attach to only **one** resource, so it must not already
 be on another Worker or a Pages project.
+
+## Offline (the service worker)
+
+The web app is installable and works with no connection: **2 Players** and **vs Computer** run
+entirely in the browser. Online play needs the network and says so. A production build ships a
+service worker, `/sw.js` ([`web/offline/sw.js`](web/offline/sw.js), with the build's file list
+filled in by [`web/offline/plugin.ts`](web/offline/plugin.ts)), which keeps one build of the app
+in the browser.
+
+**A service worker cannot be rolled back.** A browser keeps the last one it was given until it
+is given another, so a bad worker is fixed only by deploying a better one. Before changing
+anything in `web/offline`, run `npm run e2e --prefix web` — `web/e2e/offline.spec.ts` drives real
+builds through every case below.
+
+What it does:
+
+- **Online, the page always comes from the network**, so a deploy shows up on the next load.
+  The kept copy answers only when the network fails, errors, or takes more than four seconds.
+- **A build is kept whole or not at all.** The host answers an unknown path with the app's page
+  and a 200, so a file missing from a half-arrived release looks like HTML under a script's
+  name; the worker refuses to keep that, and the previous build stays as it was.
+- **A new worker waits until every tab running the old one has closed**, then takes over and
+  drops the old build. Until then a tab opened with no connection gets the older build — whole,
+  but not the newest. Reloading a tab is not enough; closing the app is.
+- **Everything else is left alone:** the game server and Turnstile (other origins), anything
+  that is not a GET, and `robots.txt`, `sitemap.xml` and `og.png`.
+- On `localhost` it starts only at `/?offline`, so it does not linger on a port another project
+  will use.
+
+To **withdraw** offline support, deploy the web app built with `MTTT_OFFLINE=off`:
+
+```bash
+MTTT_OFFLINE=off npm run deploy -- web
+```
+
+That build registers no worker, and its `/sw.js` is [`web/offline/retire.js`](web/offline/retire.js),
+which replaces the worker in every browser that has one, deletes what it kept, and removes
+itself. Keep deploying with the flag for as long as browsers with the old worker may come back.
+**Never delete `/sw.js` to switch it off:** the host would answer with the app's page, browsers
+would refuse that as a script, and the old worker would stay for good.
+
+After a deploy that touches `web/offline`, check the live site in a browser: the worker is in
+charge after a second load, and the app reloads with the network off.
 
 ## Abuse gate — Turnstile connection gate (game server)
 

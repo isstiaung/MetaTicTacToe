@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Turnstile } from './Turnstile';
+import { useOnline } from '../useOnline';
 import {
   exchangeTurnstileToken,
   hasSessionToken,
@@ -47,12 +48,21 @@ export function AuthChallenge({ onReady }: AuthChallengeProps) {
   const [stalled, setStalled] = useState(false);
   // Bumping this remounts the widget to retry after a failure.
   const [attempt, setAttempt] = useState(0);
+  // With no network at all the challenge can only stall or fail; say why instead.
+  const online = useOnline();
 
   useEffect(() => {
-    if (failed) return;
+    if (failed || !online) return;
     const id = setTimeout(() => setStalled(true), STALL_MS);
     return () => clearTimeout(id);
-  }, [failed, attempt]);
+  }, [failed, attempt, online]);
+
+  // Back online, the challenge starts afresh: nothing from before the gap still applies.
+  useEffect(() => {
+    if (online) return;
+    setFailed(false);
+    setStalled(false);
+  }, [online]);
 
   const handleVerify = useCallback(
     async (turnstileToken: string) => {
@@ -71,6 +81,16 @@ export function AuthChallenge({ onReady }: AuthChallengeProps) {
     setStalled(false);
     setAttempt((n) => n + 1);
   }, []);
+
+  if (!online) {
+    return (
+      <div className="online-auth">
+        <span className="status__hint">
+          You’re offline. Online play needs a connection; 2 Players and vs Computer work without one.
+        </span>
+      </div>
+    );
+  }
 
   if (failed) {
     return (

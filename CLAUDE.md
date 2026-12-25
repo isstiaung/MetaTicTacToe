@@ -78,6 +78,17 @@ paper, indigo X / emerald O, soft cool shadows, rounded cards, big X/O glyphs, ~
 The active board glows; non-playable boards dim; finished boards fade with a translucent winner
 glyph. **Evolve the look here once** — both apps consume these tokens, so changes propagate.
 
+## Offline (web)
+
+The web app is a PWA: `web/public/site.webmanifest` makes it installable, and a service worker
+(`web/offline/sw.js`, written into production builds as `/sw.js` by the Vite plugin
+`web/offline/plugin.ts`; registered by `web/src/offline.ts`) keeps one build in the browser so
+2 Players and vs Computer work with no connection. **A deployed service worker cannot be rolled
+back** — browsers keep the last one they were given — so change it only with
+`web/e2e/offline.spec.ts` passing, and never delete `/sw.js`; `MTTT_OFFLINE=off` builds the
+worker that withdraws it. The rules it follows, and why, are in `DEPLOY.md` ("Offline") and at
+the top of `sw.js`. The dev server has no worker.
+
 ## How the apps consume the shared packages
 
 The packages are **source-only** (`main` → `src/index.ts`, no build step). `web/` and `mobile/`
@@ -188,5 +199,6 @@ After any `npm install` in `mobile/`, the shared-package symlinks are recreated 
 | Workers adapter (connections, alarm) | `packages/party/src/server.test.ts` | `partyserver` mocked |
 | Client ↔ server together | `packages/party/src/integration.test.ts` | real `@mtt/client` against the real `GameServer`, in memory |
 | Web UI in a browser | `web/e2e/*.spec.ts` | Playwright; starts `wrangler dev` + Vite; only Turnstile's script is stubbed |
+| Offline (service worker) | `web/e2e/offline.spec.ts` | production builds on a local server that can go down, slow, fail, or switch release |
 
 Mobile has no UI tests: CI typechecks it and bundles it with Metro (`expo export`).
