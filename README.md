@@ -12,6 +12,10 @@
 
 > This started life as a native Android (Java) app and was rewritten in TypeScript as a web app around a shared rules engine.
 
+https://github.com/user-attachments/assets/3daab8d8-45e2-45e9-b852-0513a334eef1
+
+*A 33-second look at the game: how a move sends your opponent to a board, the free-move case, and playing a friend online or the computer. The video has no sound.*
+
 ## How to play
 
 You play on a 3×3 grid of nine small tic-tac-toe boards.
